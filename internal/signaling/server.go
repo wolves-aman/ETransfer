@@ -71,9 +71,31 @@ func (s *Server) HandleWS(conn *websocket.Conn) {
 		zap.String("ip", client.IP),
 	)
 
+	pingDone := make(chan struct{})
 	defer func() {
+		close(pingDone)
 		s.disconnect(client, "read_error")
 		_ = conn.Close()
+	}()
+
+	go func() {
+		ticker := time.NewTicker(20 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if !client.Ping() {
+					return
+				}
+				client.SendJSON(fiber.Map{
+					"action":    "HEART_BEAT",
+					"status":    true,
+					"timestamp": time.Now().UnixMilli(),
+				})
+			case <-pingDone:
+				return
+			}
+		}
 	}()
 
 	for {
@@ -288,6 +310,7 @@ func (s *Server) sendError(client *Client, action, code, msg string) {
 }
 
 func (s *Server) SweepLoop() {
+	const emptyRoomGrace = 60 * time.Second
 	ticker := time.NewTicker(s.cfg.Sweep)
 	defer ticker.Stop()
 	for range ticker.C {
@@ -296,6 +319,11 @@ func (s *Server) SweepLoop() {
 		for id, current := range s.registry.All() {
 			if current.IsExpired(now) {
 				s.closeRoomLocked(current, "expired")
+				s.registry.Delete(id)
+				continue
+			}
+			if current.EmptyAt > 0 && now-current.EmptyAt >= emptyRoomGrace.Milliseconds() {
+				s.closeRoomLocked(current, "abandoned")
 				s.registry.Delete(id)
 			}
 		}

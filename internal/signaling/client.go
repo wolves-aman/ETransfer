@@ -76,6 +76,18 @@ func (c *Client) Close() {
 	}
 }
 
+// Ping keeps the WebSocket alive through proxies and mobile network NATs.
+// Browsers answer ping frames with pong automatically, even when JS timers are
+// throttled in a background tab.
+func (c *Client) Ping() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.ws == nil {
+		return false
+	}
+	return c.ws.WriteMessage(websocket.PingMessage, nil) == nil
+}
+
 type RateLimiter struct {
 	windowStart time.Time
 	count       int

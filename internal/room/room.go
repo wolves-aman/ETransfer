@@ -24,6 +24,7 @@ type Room struct {
 	OneTime      bool
 	ExpiresAt    int64
 	CreatedAt    int64
+	EmptyAt      int64
 	PasswordHash []byte
 	Users        map[Conn]*User
 	HostID       string

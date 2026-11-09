@@ -129,6 +129,13 @@ SSE 首帧返回 `client_id` + `token`，后续上行消息 POST 到 `/api/signa
 | `STATS_FILE` | `data/stats.json` | 房间创建计数持久化文件；留空则只保存在内存 |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` / `fatal` |
 
+## 连接恢复
+
+- WebSocket 服务端每 20 秒发送一次 ping + `HEART_BEAT`，避免反向代理 / NAT 空闲超时
+- 浏览器后台标签页的 JS 定时器被节流时，服务端心跳仍然有效
+- 信令断开后客户端自动重连并重入房间，空房间保留 60 秒等待恢复
+- 一次性房间仍按原规则：成员离开即销毁
+
 ## 日志
 
 服务端使用 zap，JSON 输出到 stdout：

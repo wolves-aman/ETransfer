@@ -123,7 +123,12 @@ func (s *Server) joinRoom(client *Client, session *Session, message map[string]a
 	if name == "" {
 		name = "访客-" + protocol.RandomHex(2)
 	}
-	user := room.NewUser(name, false)
+	isHost := len(current.Users) == 0
+	user := room.NewUser(name, isHost)
+	if isHost {
+		current.HostID = user.ID
+	}
+	current.EmptyAt = 0
 	current.Users[client] = user
 	session.Room = current
 	session.User = user
@@ -131,7 +136,7 @@ func (s *Server) joinRoom(client *Client, session *Session, message map[string]a
 	client.SendJSON(fiber.Map{
 		"action": "JOIN_ROOM", "status": true,
 		"room_id": current.ID, "self_id": user.ID, "self_name": user.Name,
-		"host": false, "peers": current.PeerList(user.ID),
+		"host": isHost, "peers": current.PeerList(user.ID),
 		"host_id": current.HostID, "has_password": current.HasPassword(),
 		"one_time": current.OneTime, "max_users": current.MaxUsers,
 		"expires_at": current.ExpiresAt, "created_at": current.CreatedAt,
@@ -158,10 +163,14 @@ func (s *Server) leaveLocked(client *Client, session *Session, reason string) {
 	if user == nil {
 		return
 	}
-	if remaining == 0 || current.OneTime {
+	switch {
+	case current.OneTime:
 		s.closeRoomLocked(current, "room_closed")
 		s.registry.Delete(current.ID)
-	} else {
+	case remaining == 0:
+		// Keep an empty room briefly so a network blip can resume the session.
+		current.EmptyAt = time.Now().UnixMilli()
+	default:
 		if newHost != nil {
 			s.broadcastLocked(current, fiber.Map{"action": "HOST_CHANGED", "peer_id": newHost.ID}, nil)
 		}

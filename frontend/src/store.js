@@ -65,6 +65,9 @@ let transfers = null
 let media = null
 let initialized = false
 let pendingShareFiles = []
+let rejoinTimer = null
+let rejoinAttempts = 0
+let rejoining = false
 
 function persistName(name) {
     const value = String(name || '').trim().slice(0, 24)
@@ -235,8 +238,11 @@ function handleSignalingEvent(message) {
             resetRoom()
             break
         case 'SIGNAL_CLOSED':
-            if (state.room && !message.reconnecting) {
-                toast.error(t('信令连接断开'), t('房间通道已不可用，请重新加入'))
+            if (state.room) {
+                if (!message.reconnecting) {
+                    toast.warn(t('信令连接中断'), t('正在尝试恢复连接…'))
+                }
+                scheduleRejoin()
             }
             break
         case 'ERROR':
@@ -831,6 +837,12 @@ export const actions = {
 }
 
 function resetRoom() {
+    if (rejoinTimer) {
+        clearTimeout(rejoinTimer)
+        rejoinTimer = null
+    }
+    rejoinAttempts = 0
+    rejoining = false
     if (transfers) {
         transfers.clear()
     }
@@ -873,4 +885,43 @@ async function ensureConnection() {
         return
     }
     await signaling.connect()
+}
+
+function scheduleRejoin(delay) {
+    if (!state.room || rejoinTimer) return
+    const wait = delay ?? Math.min(1000 * (2 ** rejoinAttempts), 8000)
+    rejoinTimer = setTimeout(async () => {
+        rejoinTimer = null
+        if (!state.room || rejoining) return
+        rejoining = true
+        const room = state.room
+        try {
+            await ensureConnection()
+            const response = await signaling.joinRoom({
+                room_id: room.id,
+                password: room.password || '',
+                name: state.self.name || state.name || ''
+            })
+            if (state.room?.id !== room.id) return
+            await actions.enterRoom(response, { password: room.password || '' })
+            rejoinAttempts = 0
+            toast.success(t('连接已恢复'), t('短码 {code}', { code: groupCode(room.id) }))
+        } catch (error) {
+            if (state.room?.id !== room.id) return
+            if (['ROOM_NOT_FOUND', 'ROOM_EXPIRED', 'ROOM_USED'].includes(error.code)) {
+                toast.error(t('房间已失效'), error.message)
+                resetRoom()
+                return
+            }
+            rejoinAttempts += 1
+            if (rejoinAttempts <= 5) {
+                scheduleRejoin()
+            } else {
+                toast.error(t('连接恢复失败'), error.message)
+                resetRoom()
+            }
+        } finally {
+            rejoining = false
+        }
+    }, wait)
 }
