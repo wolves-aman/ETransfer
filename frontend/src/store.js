@@ -479,6 +479,9 @@ async function sendFileBatch(wrappers) {
                 }, encrypted.data))
             }
             while (offset < entry.size) {
+                while (item.status === 'paused') {
+                    await new Promise((resolve) => setTimeout(resolve, 120))
+                }
                 if (item.status === 'canceled') break
                 const chunk = await entry.file.slice(offset, offset + runtime.chunkSize).arrayBuffer()
                 const last = offset + chunk.byteLength >= entry.size
@@ -906,8 +909,12 @@ export const actions = {
         await sendFileBatch(wrappers)
     },
 
-    pauseTransfer(item) { item.status = 'canceled'; item.error = '暂不支持暂停' },
-    resumeTransfer() {},
+    pauseTransfer(item) {
+        if (item.status === 'active') item.status = 'paused'
+    },
+    resumeTransfer(item) {
+        if (item.status === 'paused') item.status = 'active'
+    },
     cancelTransfer(item) {
         item.status = 'canceled'
         if (outgoingBatch) {
