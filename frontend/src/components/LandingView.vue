@@ -34,7 +34,7 @@
 
                 <div class="hero-facts">
                     <div class="fact"><strong>0<small>KB</small></strong><span>{{ t('云端留存') }}</span></div>
-                    <div class="fact"><strong>8<small>PEERS</small></strong><span>{{ t('Mesh 房间') }}</span></div>
+                    <div class="fact"><strong>2<small>PEERS</small></strong><span>{{ t('1 对 1 房间') }}</span></div>
                     <div class="fact"><strong>∞<small>SIZE</small></strong><span>{{ t('文件大小') }}</span></div>
                     <div class="fact"><strong>{{ state.stats.roomsCreated ?? '—' }}<small>ROOMS</small></strong><span>{{ t('累计创建') }}</span></div>
                 </div>
@@ -42,9 +42,9 @@
                 <div class="chips" id="features">
                     <span class="chip"><AppIcon name="zap" /> {{ t('WebRTC 直连') }}</span>
                     <span class="chip"><AppIcon name="lock" /> {{ t('DTLS 加密') }}</span>
-                    <span class="chip"><AppIcon name="users" /> {{ t('多人 Mesh') }}</span>
+                    <span class="chip"><AppIcon name="users" /> {{ t('1 对 1 直连') }}</span>
                     <span class="chip"><AppIcon name="shield" /> {{ t('房间密码') }}</span>
-                    <span class="chip"><AppIcon name="clock" /> {{ t('有效期 / 一次性') }}</span>
+                    <span class="chip"><AppIcon name="clock" /> {{ t('一次性会话') }}</span>
                 </div>
             </div>
 
@@ -58,7 +58,7 @@
                 <form class="create-card" @submit.prevent="submit">
                     <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
                     <div class="card-head">
-                        <span class="mono-label">{{ mode === 'create' ? 'NEW CHANNEL' : 'JOIN CHANNEL' }}</span>
+                        <span class="mono-label">{{ mode === 'create' ? 'NEW 1:1 CHANNEL' : 'JOIN 1:1 CHANNEL' }}</span>
                         <span class="secure"><AppIcon name="lock" /> END-TO-END</span>
                     </div>
 
@@ -120,7 +120,7 @@
 
                         <template v-if="mode === 'create'">
                             <button class="advanced-toggle" type="button" @click="advanced = !advanced">
-                                <span>{{ t('高级选项 · 密码 / 有效期 / 人数') }}</span>
+                                <span>{{ t('设置房间密码') }}</span>
                                 <AppIcon :name="advanced ? 'shrink' : 'expand'" />
                             </button>
 
@@ -152,29 +152,12 @@
                                     </div>
                                 </div>
 
-                                <div class="form-row">
-                                    <div>
-                                        <label class="compact-label">{{ t('有效期') }}</label>
-                                        <SelectMenu v-model="form.expiresIn" :options="expiryOptions" :label="t('有效期')" />
-                                    </div>
-                                    <div>
-                                        <label class="compact-label">{{ t('人数上限') }}</label>
-                                        <SelectMenu v-model="form.maxUsers" :options="maxUserOptions" :label="t('人数上限')" :disabled="form.oneTime" />
-                                    </div>
-                                </div>
-
                                 <div class="switch-row">
                                     <div>
                                         <strong>{{ t('一次性房间') }}</strong>
-                                        <small>{{ t('成员离开即销毁，不可重复使用') }}</small>
+                                        <small>{{ t('当前版本固定为一次性会话；任一方离开即结束') }}</small>
                                     </div>
-                                    <button
-                                        class="switch"
-                                        :class="{ on: form.oneTime }"
-                                        type="button"
-                                        :aria-pressed="form.oneTime"
-                                        @click="form.oneTime = !form.oneTime"
-                                    ></button>
+                                    <span class="meta-chip">ALWAYS</span>
                                 </div>
                             </div>
                         </template>
@@ -211,11 +194,10 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import BrandMark from './BrandMark.vue'
 import LangSwitch from './LangSwitch.vue'
-import SelectMenu from './SelectMenu.vue'
 import { state, actions } from '../store'
 import { t } from '../lib/i18n'
 
@@ -241,22 +223,6 @@ const connectionLabel = computed(() => {
     return t('信令节点离线')
 })
 
-const expiryOptions = computed(() => [
-    { value: 0, label: t('永久') },
-    { value: 30, label: t('30 分钟') },
-    { value: 180, label: t('3 小时') },
-    { value: 480, label: t('8 小时') },
-    { value: 1440, label: t('24 小时') }
-])
-
-const maxUserOptions = computed(() => [2, 4, 6, 8].map((value) => ({
-    value,
-    label: t('{n} 人', { n: value })
-})))
-
-watch(() => form.oneTime, (value) => {
-    if (value) form.maxUsers = 2
-})
 
 onMounted(() => {
     actions.loadStats()

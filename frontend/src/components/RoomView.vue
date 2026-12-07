@@ -76,7 +76,7 @@
                         <AppIcon name="copy" style="width: 12px; height: 12px; color: var(--dim)" />
                     </div>
                     <p class="panel-note">
-                        {{ state.room.oneTime ? t('一次性房间，成员离开即销毁。') : t('有效期剩余 {time}，关闭页面后通道结束。', { time: expiresText }) }}
+                        {{ t('1 对 1 加密会话，关闭页面即结束。') }}
                     </p>
                 </div>
 
@@ -104,7 +104,7 @@
 
                 <div class="panel members-panel">
                     <div class="panel-head">
-                        <span>{{ t('成员 {n}', { n: state.peers.length + 1 }) }}</span>
+                        <span>{{ t('对端') }}</span>
                         <button
                             v-if="state.self.isHost"
                             class="mini-btn"
@@ -152,9 +152,6 @@
                     <div class="chat-actions">
                         <button class="icon-btn tip" type="button" :data-tip="t('搜索消息')" @click="state.ui.searchOpen = !state.ui.searchOpen">
                             <AppIcon name="search" />
-                        </button>
-                        <button class="icon-btn tip" type="button" :data-tip="t('成员')" @click="state.ui.membersOpen = true">
-                            <AppIcon name="users" />
                         </button>
                         <button class="icon-btn tip" type="button" :class="{ 'tool-active': state.media.micOn }" :data-tip="t('麦克风')" @click="actions.toggleMic()">
                             <AppIcon :name="state.media.micOn ? 'mic' : 'mic-off'" />
@@ -237,35 +234,6 @@
 
         <LogsPanel :open="state.ui.logsOpen" @close="state.ui.logsOpen = false" />
 
-        <Teleport to="body">
-            <Transition name="modal" appear>
-                <div v-if="state.ui.membersOpen" class="dialog-veil" @click.self="state.ui.membersOpen = false">
-                    <div class="dialog-card" style="width: min(390px, 100%)">
-                        <div class="dialog-head">
-                            <span class="dialog-ic"><AppIcon name="users" /></span>
-                            <span class="mono-label">MEMBERS</span>
-                            <button class="drawer-close" style="margin-left: auto" type="button" :aria-label="t('关闭')" @click="state.ui.membersOpen = false">
-                                <AppIcon name="x" />
-                            </button>
-                        </div>
-                        <h3>{{ t('房间成员') }}</h3>
-                        <MembersPanel
-                            :peers="state.peers"
-                            :self-name="state.self.name"
-                            :self-is-host="state.self.isHost"
-                            @kick="actions.kickPeer"
-                        />
-                        <div class="dialog-actions">
-                            <button v-if="state.self.isHost" class="btn ghost sm" type="button" @click="actions.closeRoom()">
-                                {{ t('关闭房间') }}
-                            </button>
-                            <button class="btn primary sm" type="button" @click="state.ui.membersOpen = false">{{ t('完成') }}</button>
-                        </div>
-                    </div>
-                </div>
-            </Transition>
-        </Teleport>
-
         <ImageLightbox
             v-if="state.ui.lightbox !== null"
             :images="gallery"
@@ -282,7 +250,6 @@ import AppIcon from './AppIcon.vue'
 import BrandMark from './BrandMark.vue'
 import ChatMessage from './ChatMessage.vue'
 import ComposerBox from './ComposerBox.vue'
-import MembersPanel from './MembersPanel.vue'
 import InvitePanel from './InvitePanel.vue'
 import TransferQueue from './TransferQueue.vue'
 import LogsPanel from './LogsPanel.vue'
@@ -291,7 +258,7 @@ import ScreenShareStage from './ScreenShareStage.vue'
 import ImageLightbox from './ImageLightbox.vue'
 import LangSwitch from './LangSwitch.vue'
 import { state, actions } from '../store'
-import { formatCountdown, groupCode, initials } from '../lib/format'
+import { groupCode, initials } from '../lib/format'
 import { t } from '../lib/i18n'
 import { copyText } from '../lib/clipboard'
 import { toast, confirmDialog } from '../lib/feedback'
@@ -313,15 +280,11 @@ const canSend = computed(() => connectedPeers.value.length > 0)
 const activeTransfers = computed(() => state.transfers.filter((item) => (
     ['queued', 'active', 'paused'].includes(item.status)
 )).length)
-const expiresText = computed(() => {
-    if (!state.room?.expiresAt) return t('永久')
-    if (state.room.expiresAt <= state.now) return t('已过期')
-    return formatCountdown(state.room.expiresAt - state.now)
-})
+const expiresText = computed(() => t('会话中'))
 const statusText = computed(() => {
-    if (!state.peers.length) return t('等待成员加入 · 分享邀请链接')
+    if (!state.peers.length) return t('等待对端加入 · 分享邀请链接')
     if (connectedPeers.value.length) return t('{n} 个对端已连接 · 加密直连', { n: connectedPeers.value.length })
-    return t('正在建立 P2P 通道…')
+    return t('正在建立加密 P2P 通道…')
 })
 const gallery = computed(() => actions.gallery())
 const filteredMessages = computed(() => {

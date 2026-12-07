@@ -3,19 +3,17 @@ import { nanoid } from 'nanoid'
 import { runtime, apiUrl } from './config'
 import { SignalingClient } from './lib/signaling'
 import { SseSignalingClient } from './lib/signaling-sse'
-import { Mesh } from './lib/mesh'
-import { TransferManager } from './lib/transfers'
+import { SecurePeer } from './lib/secure-peer'
 import { MediaController } from './lib/media'
 import { toast, confirmDialog } from './lib/feedback'
 import { log } from './lib/logger'
-import { loadRoomMessages, saveMessage, updateMessage } from './lib/chat-db'
-import { idbTakeShares } from './lib/idb'
-import { compressImage, wrapFile } from './lib/files'
-import { cleanupIncoming } from './lib/opfs'
-import { groupCode, formatBytes } from './lib/format'
+import { compressImage } from './lib/files'
+import { groupCode } from './lib/format'
 import { t } from './lib/i18n'
+import { fromBase64, toBase64 } from './lib/crypto'
 
 const NAME_KEY = 'etransfer-name'
+const MSG_KEY = 'etransfer-session-messages'
 
 function codeFromHash() {
     const match = window.location.hash.match(/^#\/([A-Za-z0-9_-]{4,12})/)
@@ -33,9 +31,7 @@ export const state = reactive({
     peers: [],
     messages: [],
     transfers: [],
-    stats: {
-        roomsCreated: null
-    },
+    stats: { roomsCreated: null },
     media: {
         active: false,
         micOn: false,
@@ -60,296 +56,695 @@ export const state = reactive({
 })
 
 let signaling = null
-let mesh = null
-let transfers = null
+let peer = null
 let media = null
 let initialized = false
-let pendingShareFiles = []
-let rejoinTimer = null
-let rejoinAttempts = 0
-let rejoining = false
+let signalingDetached = false
+let detaching = false
+let pendingOffer = null
+let outgoingBatch = null
+let incomingBatch = null
+let peerInfo = null
+let pendingSignals = []
+const localMediaTracks = new Map()
 
 function persistName(name) {
     const value = String(name || '').trim().slice(0, 24)
     state.name = value
-    if (value) {
-        localStorage.setItem(NAME_KEY, value)
-    }
+    if (value) localStorage.setItem(NAME_KEY, value)
 }
 
-function peerName(peerId) {
-    if (peerId === state.self.id) return state.self.name
-    return state.peers.find((peer) => peer.id === peerId)?.name || '成员'
-}
 
 function upsertPeer(info) {
     if (!info?.id) return
-    let peer = state.peers.find((item) => item.id === info.id)
-    if (!peer) {
-        peer = reactive({
+    let item = state.peers.find((entry) => entry.id === info.id)
+    if (!item) {
+        item = reactive({
             id: info.id,
-            name: info.name && info.name !== '成员' ? info.name : '成员',
-            isHost: Boolean(info.isHost),
+            name: info.name || '对端',
+            isHost: false,
             connected: Boolean(info.connected),
             state: info.state || 'new',
-            stream: info.stream || null,
+            stream: info.stream || new MediaStream(),
             screenSharing: false,
             screenStream: null,
             screenStreamId: '',
             chatReady: Boolean(info.chatReady)
         })
-        state.peers.push(peer)
+        state.peers.push(item)
     } else {
-        if (info.name && info.name !== '成员') peer.name = info.name
-        if (info.isHost !== undefined) peer.isHost = Boolean(info.isHost)
-        if (info.connected !== undefined) peer.connected = Boolean(info.connected)
-        if (info.state) peer.state = info.state
-        if (info.chatReady !== undefined) peer.chatReady = Boolean(info.chatReady)
-        if (info.stream) peer.stream = info.stream
-    }
-    if (info.id === state.self.id) {
-        state.self.isHost = peer.isHost
-        if (peer.name !== '成员') state.self.name = peer.name
+        if (info.name) item.name = info.name
+        if (info.connected !== undefined) item.connected = Boolean(info.connected)
+        if (info.state) item.state = info.state
+        if (info.chatReady !== undefined) item.chatReady = Boolean(info.chatReady)
+        if (info.stream) item.stream = info.stream
     }
 }
 
-function removePeer(peerId) {
-    const index = state.peers.findIndex((peer) => peer.id === peerId)
-    if (index !== -1) {
-        state.peers.splice(index, 1)
+function removePeer(id) {
+    const index = state.peers.findIndex((item) => item.id === id)
+    if (index >= 0) state.peers.splice(index, 1)
+}
+
+function persistMessages() {
+    try {
+        const rows = state.messages.slice(-200).map((message) => {
+            const copy = { ...message }
+            if (copy.type === 'image') copy.image = ''
+            if (copy.file) {
+                copy.file = {
+                    name: copy.file.name,
+                    size: copy.file.size,
+                    mime: copy.file.mime,
+                    received: copy.file.received,
+                    complete: copy.file.complete,
+                    canceled: copy.file.canceled,
+                    error: copy.file.error,
+                    path: copy.file.path,
+                    transferId: copy.file.transferId
+                }
+            }
+            return copy
+        })
+        sessionStorage.setItem(MSG_KEY, JSON.stringify(rows))
+    } catch {
+        // sessionStorage 超限时保留内存状态
     }
 }
 
-function normalizeStored(message) {
-    return {
-        ...message,
-        revoked: Boolean(message.revoked),
-        file: message.file
-            ? { ...message.file, complete: Boolean(message.file.complete) }
-            : null
+function loadSessionMessages() {
+    try {
+        const rows = JSON.parse(sessionStorage.getItem(MSG_KEY) || '[]')
+        state.messages = Array.isArray(rows) ? rows : []
+    } catch {
+        state.messages = []
     }
+}
+
+function clearSessionData() {
+    sessionStorage.removeItem(MSG_KEY)
+    sessionStorage.removeItem('etransfer-session-logs')
+    log.clear()
+}
+
+async function clearLegacyStorage() {
+    try { indexedDB.deleteDatabase('etransfer') } catch { /* ignore */ }
+    try {
+        if (navigator.storage?.getDirectory) {
+            const root = await navigator.storage.getDirectory()
+            for (const name of ['incoming', 'etransfer']) {
+                await root.removeEntry(name, { recursive: true }).catch(() => {})
+            }
+        }
+    } catch { /* ignore */ }
 }
 
 function addMessage(message, { persist = true } = {}) {
-    state.messages.push(message)
-    const stored = state.messages[state.messages.length - 1]
-    if (persist) {
-        saveMessage(stored).catch(() => {})
-    }
-    return stored
+    state.messages.push(reactive(message))
+    if (persist) persistMessages()
+    return state.messages[state.messages.length - 1]
 }
 
 function addSystem(text) {
-    if (!state.room) return
-    const message = {
-        id: nanoid(12),
-        roomId: state.room.id,
-        from: 'system',
-        fromName: '系统',
-        mine: false,
+    addMessage({
+        id: nanoid(10),
         type: 'system',
         text,
+        fromName: '',
         ts: Date.now(),
+        mine: false,
         revoked: false
-    }
-    addMessage(message)
+    })
 }
 
-async function loadHistory(roomId) {
-    try {
-        const rows = await loadRoomMessages(roomId)
-        state.messages = rows.map(normalizeStored)
-        log.info('room', '加载历史消息', { count: rows.length })
-    } catch (error) {
-        log.warn('room', '加载历史消息失败', { error: error.message })
-    }
+
+function setPeerStream(stream) {
+    if (!state.peers[0]) return
+    state.peers[0].stream = new MediaStream(stream.getTracks())
 }
 
-async function consumeShares() {
-    try {
-        const rows = await idbTakeShares()
-        if (!rows.length) return
-        pendingShareFiles = rows.map((row) => wrapFile(row.blob, row.name))
-        state.ui.pendingShares = pendingShareFiles.length
-        toast.info('收到系统分享', `${pendingShareFiles.length} 个文件待发送`)
-        if (state.room) {
-            flushShares()
-        }
-    } catch (error) {
-        log.warn('pwa', '读取系统分享文件失败', { error: error.message })
-    }
-}
-
-function flushShares() {
-    if (!pendingShareFiles.length || !state.room) return
-    const files = pendingShareFiles.slice()
-    pendingShareFiles = []
-    state.ui.pendingShares = 0
-    transfers.enqueue(files)
+function handleStatus(status) {
+    state.connection = status
+    if (status === 'offline') state.connectionError = '无法连接信令服务'
+    if (status === 'online') state.connectionError = ''
 }
 
 function handleSignalingEvent(message) {
-    switch (message.action) {
+    switch (message?.action) {
         case 'PEER_JOINED': {
-            const peer = message.peer
-            if (!peer) return
-            upsertPeer({
-                id: peer.id,
-                name: peer.name,
-                isHost: peer.is_host,
-                connected: false,
-                state: 'connecting'
-            })
-            mesh.connectTo(peer)
-            addSystem(`${peer.name} 加入了通道`)
-            toast.info(t('成员加入'), t('{name} 已进入通道', { name: peer.name }))
-            log.info('room', '成员加入', { peer: peer.name })
+            upsertPeer(message.peer)
+            peerInfo = message.peer
+            if (!peer) createPeer(message.peer, true)
+            addSystem(`${message.peer?.name || '对端'} 已加入`)
             break
         }
-        case 'PEER_LEFT': {
-            const name = peerName(message.peer_id)
-            mesh.closePeer(message.peer_id)
-            removePeer(message.peer_id)
-            addSystem(`${name} 离开了通道`)
-            toast.warn(t('成员离开'), t('{name} 已断开连接', { name }))
-            log.warn('room', '成员离开', { peer: name, reason: message.reason })
-            break
-        }
-        case 'HOST_CHANGED': {
-            if (message.peer_id === state.self.id) {
-                state.self.isHost = true
-                toast.info(t('房主已转移'), t('你现在是房主'))
-            }
-            for (const peer of state.peers) {
-                peer.isHost = peer.id === message.peer_id
-            }
-            log.info('room', '房主变更', { peer_id: message.peer_id })
-            break
-        }
-        case 'TRANSFER':
-            mesh.handleSignal(message.from, message)
+        case 'ROOM_CLOSED':
+            toast.warn(t('房间已关闭'), message.msg || t('通道已结束'))
+            resetRoom()
             break
         case 'KICKED':
             toast.error(t('已被移出房间'), message.msg || t('房主结束了你的会话'))
             resetRoom()
             break
-        case 'ROOM_CLOSED':
-            toast.warn(t('房间已关闭'), message.msg || t('通道已结束'))
-            resetRoom()
-            break
         case 'SIGNAL_CLOSED':
-            if (state.room) {
-                if (!message.reconnecting) {
-                    toast.warn(t('信令连接中断'), t('正在尝试恢复连接…'))
-                }
-                scheduleRejoin()
+            if (!signalingDetached && state.room && !peer?.ready) {
+                toast.warn(t('信令连接中断'), t('正在尝试恢复连接…'))
+                setTimeout(() => signaling?.connect().catch(() => {}), 1000)
             }
             break
         case 'ERROR':
             toast.error(t('操作失败'), message.msg || t('服务器返回错误'))
             break
-        case 'LEAVE_ROOM':
-        case 'HEART_BEAT':
+        case 'TRANSFER':
+            if (peer) peer.handleSignal(message.from, message)
+            else pendingSignals.push(message)
             break
         default:
-            log.debug('signal', '未处理信令事件', message)
+            break
     }
 }
 
-function handleChat(peerId, payload) {
+function createPeer(info, initiator) {
+    peer?.close()
+    peerInfo = info
+    peer = new SecurePeer({
+        iceServers: runtime.iceServers,
+        initiator,
+        onSignal: (target, type, payload) => signaling?.signal(target, type, payload),
+        onChat: handleChat,
+        onControl: handleControl,
+        onFileData: handleFileData,
+        onPeer: (snapshot) => {
+            if (snapshot.removed) removePeer(snapshot.id)
+            else upsertPeer(snapshot)
+        },
+        onStream: setPeerStream,
+        onScreenStream: (stream) => {
+            const item = state.peers[0]
+            if (!item) return
+            item.screenStream = stream
+            item.screenSharing = Boolean(stream)
+        },
+        onReady: () => {
+            toast.success(t('端到端加密已建立'), t('信令已切换到 WebRTC'))
+            if (media?.state.sharing) media.announceScreen(peerInfo?.id)
+            detachSignaling()
+        },
+        onClosed: () => {
+            if (!state.room) return
+            toast.warn(t('连接已断开'), t('会话已结束'))
+            resetRoom()
+        },
+        onError: (error) => log.warn('rtc', 'WebRTC 错误', { error: error.message })
+    })
+    peer.connectTo(info)
+    for (const [track, stream] of localMediaTracks) peer.addTrack(track, stream)
+    if (pendingSignals.length) {
+        const queued = pendingSignals.splice(0)
+        for (const message of queued) {
+            if (!message.from || message.from === info.id) peer.handleSignal(message.from, message)
+        }
+    }
+}
+
+function detachSignaling() {
+    if (detaching || signalingDetached || !peer?.ready) return
+    detaching = true
+    peer.markDetached()
+    try {
+        signaling?.detach()
+    } catch {
+        signaling?.close()
+    }
+    signalingDetached = true
+    detaching = false
+}
+
+async function ensureConnection() {
+    if (signaling?.isOpen()) return
+    await signaling.connect()
+}
+
+function attachRoom(response, options = {}) {
+    state.room = {
+        id: response.room_id,
+        hasPassword: Boolean(response.has_password),
+        password: options.password || '',
+        oneTime: false,
+        maxUsers: 2,
+        expiresAt: 0,
+        createdAt: response.created_at || Date.now()
+    }
+    state.self = {
+        id: response.self_id,
+        name: response.self_name || state.name,
+        isHost: false
+    }
+    state.view = 'room'
+    state.messages = []
+    state.peers.splice(0, state.peers.length)
+    state.transfers.splice(0, state.transfers.length)
+    state.ui.inviteOpen = false
+    state.ui.queueOpen = false
+    state.ui.logsOpen = false
+    state.ui.membersOpen = false
+    state.ui.searchOpen = false
+    state.ui.search = ''
+    state.ui.lightbox = null
+    signalingDetached = false
+    peer = null
+    peerInfo = null
+    pendingOffer = null
+    outgoingBatch = null
+    incomingBatch = null
+    window.history.pushState({}, '', `${window.location.pathname}${window.location.search}#/${response.room_id}`)
+    loadSessionMessages()
+    for (const item of response.peers || []) {
+        upsertPeer(item)
+        peerInfo = item
+        createPeer(item, false)
+    }
+}
+
+function resetRoom() {
+    if (peer) peer.close()
+    peer = null
+    peerInfo = null
+    pendingSignals = []
+    pendingOffer = null
+    outgoingBatch = null
+    incomingBatch = null
+    signalingDetached = false
+    detaching = false
+    try { signaling?.close() } catch { /* ignore */ }
+    signaling = null
+    media?.hangup()
+    media = null
+    clearSessionData()
+    state.connection = 'idle'
+    state.room = null
+    state.self = { id: '', name: state.name, isHost: false }
+    state.peers.splice(0, state.peers.length)
+    state.messages.splice(0, state.messages.length)
+    state.transfers.splice(0, state.transfers.length)
+    state.view = 'landing'
+    state.ui.inviteOpen = false
+    state.ui.queueOpen = false
+    state.ui.logsOpen = false
+    state.ui.membersOpen = false
+    state.ui.searchOpen = false
+    state.ui.search = ''
+    state.ui.lightbox = null
+    state.initialCode = codeFromHash()
+    window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`)
+}
+
+function frameChunk(header, data) {
+    const head = new TextEncoder().encode(JSON.stringify(header))
+    const out = new Uint8Array(4 + head.length + data.length)
+    new DataView(out.buffer).setUint32(0, head.length)
+    out.set(head, 4)
+    out.set(data, 4 + head.length)
+    return out.buffer
+}
+
+function parseFrame(buffer) {
+    const bytes = new Uint8Array(buffer)
+    const headLength = new DataView(bytes.buffer).getUint32(0)
+    const header = JSON.parse(new TextDecoder().decode(bytes.slice(4, 4 + headLength)))
+    return { header, data: bytes.slice(4 + headLength) }
+}
+
+async function sendChannel(channel, buffer) {
+    while (channel.bufferedAmount > runtime.highWaterMark) {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    channel.send(buffer)
+}
+
+function downloadBlob(blob, name) {
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = name
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+async function getDirectoryFileHandle(root, path, name) {
+    const parts = String(path || name).split('/').filter(Boolean)
+    let directory = root
+    for (const part of parts.slice(0, -1)) {
+        directory = await directory.getDirectoryHandle(part, { create: true })
+    }
+    return directory.getFileHandle(parts[parts.length - 1] || name, { create: true })
+}
+
+function transferItem(meta) {
+    const item = reactive({
+        id: meta.id,
+        name: meta.name,
+        path: meta.path,
+        size: meta.size,
+        mime: meta.mime,
+        status: 'queued',
+        progress: 0,
+        sentBytes: 0,
+        speed: 0,
+        eta: null,
+        error: '',
+        parts: []
+    })
+    state.transfers.push(item)
+    return item
+}
+
+async function sendFileBatch(wrappers) {
+    if (!peer?.ready) {
+        toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))
+        return
+    }
+    const batchId = nanoid(12)
+    const files = wrappers.map((wrapper) => ({
+        id: nanoid(12),
+        file: wrapper.file,
+        name: wrapper.file.name,
+        path: wrapper.path || wrapper.file.name,
+        size: wrapper.file.size,
+        mime: wrapper.file.type || 'application/octet-stream'
+    }))
+    const items = files.map((entry) => transferItem(entry))
+    const accepted = await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+            pendingOffer = null
+            resolve(false)
+        }, 60_000)
+        pendingOffer = {
+            batchId,
+            resolve: (value) => {
+                clearTimeout(timer)
+                pendingOffer = null
+                resolve(value)
+            }
+        }
+        peer.sendChat({
+            kind: 'file-offer',
+            batchId,
+            files: files.map(({ id, name, path, size, mime }) => ({ id, name, path, size, mime }))
+        }).then((sent) => {
+            if (!sent) pendingOffer.resolve(false)
+        })
+    })
+    if (!accepted) {
+        for (const item of items) item.status = 'canceled'
+        toast.warn(t('已拒绝接收'), t('发送方已停止'))
+        return
+    }
+    outgoingBatch = { batchId, items, canceled: false }
+    try {
+        const channel = await peer.ensureFileChannel()
+        for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
+            const entry = files[fileIndex]
+            const item = items[fileIndex]
+            if (item.status === 'canceled') break
+            item.status = 'active'
+            item.startedAt = Date.now()
+            let offset = 0
+            let index = 0
+            if (entry.size === 0) {
+                const aad = `file|${batchId}|${entry.id}|0`
+                const encrypted = await peer.encryptFileChunk(new Uint8Array(0), aad)
+                await sendChannel(channel, frameChunk({
+                    batchId, fileId: entry.id, index: 0, last: true, iv: toBase64(encrypted.iv)
+                }, encrypted.data))
+            }
+            while (offset < entry.size) {
+                if (item.status === 'canceled') break
+                const chunk = await entry.file.slice(offset, offset + runtime.chunkSize).arrayBuffer()
+                const last = offset + chunk.byteLength >= entry.size
+                const aad = `file|${batchId}|${entry.id}|${index}`
+                const encrypted = await peer.encryptFileChunk(new Uint8Array(chunk), aad)
+                const frame = frameChunk({
+                    batchId,
+                    fileId: entry.id,
+                    index,
+                    last,
+                    iv: toBase64(encrypted.iv)
+                }, encrypted.data)
+                await sendChannel(channel, frame)
+                offset += chunk.byteLength
+                item.sentBytes = offset
+                item.progress = entry.size ? Math.min(100, Math.round(offset / entry.size * 100)) : 100
+                index += 1
+            }
+            if (item.status !== 'canceled') {
+                item.status = 'done'
+                item.progress = 100
+                item.sentBytes = entry.size
+                addMessage({
+                    id: entry.id,
+                    type: 'file',
+                    from: state.self.id,
+                    fromName: state.self.name,
+                    mine: true,
+                    ts: Date.now(),
+                    revoked: false,
+                    file: {
+                        name: entry.name,
+                        size: entry.size,
+                        mime: entry.mime,
+                        received: entry.size,
+                        complete: true,
+                        canceled: false,
+                        error: '',
+                        path: entry.path
+                    }
+                })
+            }
+        }
+    } catch (error) {
+        for (const item of items) {
+            if (item.status !== 'done') {
+                item.status = 'error'
+                item.error = error.message
+            }
+        }
+        toast.error(t('文件发送失败'), error.message)
+    } finally {
+        outgoingBatch = null
+    }
+}
+
+async function receiveFileOffer(payload) {
+    if (!peer?.ready || incomingBatch) return
+    const files = Array.isArray(payload.files) ? payload.files : []
+    if (!files.length) return
+    const names = files.slice(0, 4).map((file) => file.name).join('、')
+    const ok = await confirmDialog({
+        title: t('接收文件'),
+        message: files.length > 1 ? `${names} 等 ${files.length} 个文件` : names,
+        confirmText: t('接收'),
+        cancelText: t('拒绝')
+    })
+    if (!ok) {
+        await peer.sendChat({ kind: 'file-reject', batchId: payload.batchId })
+        return
+    }
+
+    const isFolder = files.some((file) => file.path && file.path !== file.name)
+    let directory = null
+    const entries = []
+    try {
+        if (isFolder) {
+            if (!window.showDirectoryPicker) {
+                toast.error(t('无法接收文件夹'), t('当前浏览器不支持目录选择'))
+                await peer.sendChat({ kind: 'file-reject', batchId: payload.batchId })
+                return
+            }
+            directory = await window.showDirectoryPicker({ mode: 'readwrite' })
+            for (const file of files) {
+                const handle = await getDirectoryFileHandle(directory, file.path, file.name)
+                entries.push({ meta: file, handle, fallback: null, received: 0, chunks: [] })
+            }
+        } else {
+            for (const file of files) {
+                if (window.showSaveFilePicker) {
+                    const handle = await window.showSaveFilePicker({ suggestedName: file.name })
+                    entries.push({ meta: file, handle, fallback: null, received: 0, chunks: [] })
+                } else {
+                    entries.push({ meta: file, handle: null, fallback: [], received: 0, chunks: [] })
+                }
+            }
+        }
+    } catch {
+        await peer.sendChat({ kind: 'file-reject', batchId: payload.batchId })
+        return
+    }
+
+    incomingBatch = { batchId: payload.batchId, entries }
+    for (const entry of entries) {
+        const message = addMessage({
+            id: entry.meta.id,
+            type: 'file',
+            from: peer?.peerId || state.peers[0]?.id || '',
+            fromName: state.peers[0]?.name || '对端',
+            mine: false,
+            ts: Date.now(),
+            revoked: false,
+            file: {
+                name: entry.meta.name,
+                size: entry.meta.size,
+                mime: entry.meta.mime,
+                received: 0,
+                complete: false,
+                canceled: false,
+                error: '',
+                path: entry.meta.path
+            }
+        })
+        entry.message = message
+    }
+    await peer.sendChat({ kind: 'file-accept', batchId: payload.batchId })
+}
+
+async function handleFileData(buffer) {
+    if (!incomingBatch) return
+    let parsed
+    try { parsed = parseFrame(buffer) } catch { return }
+    const { header, data } = parsed
+    const entry = incomingBatch.entries.find((item) => item.meta.id === header.fileId)
+    if (!entry) return
+    try {
+        const plaintext = await peer.decryptFileChunk(
+            fromBase64(header.iv),
+            data,
+            `file|${header.batchId}|${header.fileId}|${header.index}`
+        )
+        if (entry.handle) {
+            if (!entry.writer) entry.writer = await entry.handle.createWritable()
+            await entry.writer.write(plaintext)
+        } else {
+            entry.fallback.push(plaintext)
+        }
+        entry.received += plaintext.byteLength
+        if (entry.message?.file) {
+            entry.message.file.received = entry.received
+            entry.message.file.complete = Boolean(header.last)
+        }
+        if (header.last) {
+            if (entry.writer) {
+                await entry.writer.close()
+                entry.writer = null
+            } else {
+                downloadBlob(new Blob(entry.fallback, { type: entry.meta.mime }), entry.meta.name)
+            }
+            if (entry.message?.file) {
+                entry.message.file.complete = true
+                entry.message.file.received = entry.meta.size
+            }
+            persistMessages()
+            toast.success(t('文件接收完成'), entry.meta.name)
+            if (incomingBatch.entries.every((item) => item.message?.file?.complete)) {
+                await peer.sendChat({ kind: 'file-complete', batchId: header.batchId })
+                incomingBatch = null
+            }
+        }
+    } catch (error) {
+        if (entry.message?.file) {
+            entry.message.file.error = error.message
+            entry.message.file.canceled = true
+        }
+        persistMessages()
+        toast.error(t('文件接收失败'), error.message)
+        if (incomingBatch) {
+            await peer.sendChat({ kind: 'file-cancel', batchId: incomingBatch.batchId, reason: error.message })
+            incomingBatch = null
+        }
+    }
+}
+
+function handleControl(payload) {
+    switch (payload?.kind) {
+        case 'file-cancel':
+            if (outgoingBatch) {
+                for (const item of outgoingBatch.items) {
+                    if (item.status !== 'done') item.status = 'canceled'
+                }
+            }
+            break
+        default:
+            break
+    }
+}
+
+async function handleChat(payload) {
     if (!payload) return
     switch (payload.kind) {
         case 'text':
         case 'image': {
             if (state.messages.some((message) => message.id === payload.id)) return
             if (payload.kind === 'image') {
-                if (
-                    typeof payload.image !== 'string'
-                    || payload.image.length > 400_000
-                    || !/^data:image\/(jpeg|png|webp|gif);base64,/i.test(payload.image)
-                ) {
-                    log.warn('chat', '拒绝非法的图片消息')
-                    return
-                }
+                if (typeof payload.image !== 'string' || payload.image.length > 1_200_000) return
             }
-            const message = {
-                id: payload.id,
-                roomId: state.room?.id,
-                from: peerId,
-                fromName: peerName(peerId),
-                mine: false,
+            addMessage({
+                id: payload.id || nanoid(10),
                 type: payload.kind,
                 text: payload.text || '',
                 image: payload.image || '',
+                from: peerInfo?.id || state.peers[0]?.id || '',
+                fromName: peerInfo?.name || state.peers[0]?.name || '对端',
+                mine: false,
                 ts: payload.ts || Date.now(),
                 revoked: false
-            }
-            addMessage(message)
+            })
             break
         }
         case 'recall': {
-            const message = state.messages.find((item) => item.id === payload.id)
+            const message = state.messages.find((entry) => entry.id === payload.id)
             if (message) {
                 message.revoked = true
-                message.text = ''
-                message.image = ''
-                updateMessage(message).catch(() => {})
+                persistMessages()
             }
             break
         }
-        case 'screen-start': {
-            const peer = state.peers.find((item) => item.id === peerId)
-            if (!peer) return
-            peer.screenSharing = true
-            peer.screenStreamId = payload.streamId || ''
-            mesh.setScreenStreamId(peerId, payload.streamId)
-            log.info('media', '对端开始屏幕共享', { peer: peer.name })
+        case 'screen-start':
+            peer?.setScreenStreamId(payload.streamId)
             break
-        }
-        case 'screen-stop': {
-            const peer = state.peers.find((item) => item.id === peerId)
-            if (peer) {
-                peer.screenSharing = false
-                peer.screenStream = null
-                peer.screenStreamId = ''
-            }
-            mesh.clearScreenStream(peerId)
-            log.info('media', '对端结束屏幕共享')
+        case 'screen-stop':
+            peer?.clearScreenStream()
             break
-        }
-        case 'profile': {
-            const peer = state.peers.find((item) => item.id === peerId)
-            if (peer && payload.name) {
-                peer.name = payload.name
-            }
-            break
-        }
         case 'file-offer':
-        case 'file-complete':
-        case 'file-ack':
-        case 'file-progress':
+            await receiveFileOffer(payload)
+            break
+        case 'file-accept':
+            pendingOffer?.resolve(true)
+            break
         case 'file-reject':
+            pendingOffer?.resolve(false)
+            break
         case 'file-cancel':
-            transfers.handleControl(peerId, payload)
+            if (outgoingBatch) {
+                for (const item of outgoingBatch.items) {
+                    if (item.status !== 'done') item.status = 'canceled'
+                }
+            }
+            if (incomingBatch) {
+                for (const entry of incomingBatch.entries) {
+                    entry.writer?.abort?.().catch(() => {})
+                    if (entry.message?.file) {
+                        entry.message.file.error = payload.reason || '传输已取消'
+                        entry.message.file.canceled = true
+                    }
+                }
+                persistMessages()
+                incomingBatch = null
+            }
+            break
+        case 'file-complete':
             break
         default:
-            log.debug('chat', '未处理的聊天消息', payload)
+            break
     }
-}
-
-function createOutgoingMessage(message) {
-    addMessage(message)
-    const delivered = mesh.broadcast({
-        kind: message.type === 'image' ? 'image' : 'text',
-        id: message.id,
-        text: message.text,
-        image: message.image,
-        ts: message.ts
-    })
-    if (!delivered) {
-        toast.warn(t('暂无接收者'), t('当前没有已连接成员，消息仅保存在本地'))
-    }
-    return delivered
 }
 
 export const actions = {
@@ -359,205 +754,53 @@ export const actions = {
             if (!response.ok) return
             const data = await response.json()
             state.stats.roomsCreated = Number.isFinite(data.rooms_created) ? data.rooms_created : null
-        } catch {
-            // 统计接口不可用时保持占位
-        }
+        } catch { /* ignore */ }
     },
 
     async init() {
         if (initialized) return
         initialized = true
         state.name = localStorage.getItem(NAME_KEY) || ''
+        clearLegacyStorage()
+        clearSessionData()
         this.loadStats()
 
         media = new MediaController({
             mesh: {
-                addTrack: (...args) => mesh.addTrack(...args),
-                removeTrack: (...args) => mesh.removeTrack(...args),
-                broadcast: (payload) => mesh.broadcast(payload),
-                sendChat: (peerId, payload) => mesh.sendChat(peerId, payload)
+                addTrack: (track, stream) => {
+                    localMediaTracks.set(track, stream)
+                    peer?.addTrack(track, stream)
+                },
+                removeTrack: (track) => {
+                    localMediaTracks.delete(track)
+                    peer?.removeTrack(track)
+                },
+                broadcast: (payload) => peer?.broadcast(payload),
+                sendChat: (_peerId, payload) => peer?.sendChat(payload)
             }
         })
         state.media = media.state
 
-        const handleStatus = (status) => {
-            state.connection = status
-            if (status === 'offline') {
-                state.connectionError = '无法连接信令服务'
-            }
-            if (status === 'online') {
-                state.connectionError = ''
-            }
-        }
-
         signaling = runtime.signalTransport === 'sse'
-            ? new SseSignalingClient({
-                onEvent: handleSignalingEvent,
-                onStatus: handleStatus
-            })
-            : new SignalingClient({
-                url: runtime.wsUrl,
-                onEvent: handleSignalingEvent,
-                onStatus: handleStatus
-            })
+            ? new SseSignalingClient({ onEvent: handleSignalingEvent, onStatus: handleStatus })
+            : new SignalingClient({ url: runtime.wsUrl, onEvent: handleSignalingEvent, onStatus: handleStatus })
 
-        log.info('signal', '信令传输方式', { transport: runtime.signalTransport })
-
-        mesh = new Mesh({
-            iceServers: runtime.iceServers,
-            onSignal: (target, type, payload) => signaling.signal(target, type, payload),
-            onChat: handleChat,
-            onFileChannel: (peerId, channel, fileId) => transfers.handleFileChannel(peerId, channel, fileId),
-            onPeer: (peer) => {
-                if (peer.removed) {
-                    removePeer(peer.id)
-                } else {
-                    const existing = state.peers.find((item) => item.id === peer.id)
-                    const wasConnected = Boolean(existing?.chatReady)
-                    upsertPeer(peer)
-                    if (!wasConnected && peer.chatReady && media?.state.sharing) {
-                        media.announceScreen(peer.id)
-                    }
-                }
-            },
-            onStream: (peerId, stream) => {
-                const peer = state.peers.find((item) => item.id === peerId)
-                if (peer) {
-                    // 新建一个 MediaStream 引用，确保 Vue 能感知轨道变化
-                    peer.stream = new MediaStream(stream.getTracks())
-                }
-            },
-            onScreenStream: (peerId, stream) => {
-                const peer = state.peers.find((item) => item.id === peerId)
-                if (!peer) return
-                peer.screenStream = stream
-                peer.screenSharing = Boolean(stream)
-            }
-        })
-
-        transfers = new TransferManager({
-            mesh,
-            onOutgoing: (item) => {
-                const message = {
-                    id: item.id,
-                    roomId: state.room?.id,
-                    from: state.self.id,
-                    fromName: state.self.name,
-                    mine: true,
-                    type: 'file',
-                    text: '',
-                    ts: Date.now(),
-                    revoked: false,
-                    file: {
-                        name: item.name,
-                        size: item.size,
-                        mime: item.mime,
-                        received: 0,
-                        complete: false,
-                        blob: null,
-                        opfsPath: '',
-                        error: '',
-                        transferId: item.id,
-                        fromPeer: ''
-                    }
-                }
-                addMessage(message)
-                item.messageId = item.id
-            },
-            onIncoming: (peerId, meta) => {
-                if (!state.room) return null
-                const message = {
-                    id: meta.fileId,
-                    roomId: state.room.id,
-                    from: peerId,
-                    fromName: peerName(peerId),
-                    mine: false,
-                    type: 'file',
-                    text: '',
-                    ts: Date.now(),
-                    revoked: false,
-                    file: {
-                        name: meta.name,
-                        size: meta.size,
-                        mime: meta.mime,
-                        received: 0,
-                        complete: false,
-                        blob: null,
-                        opfsPath: '',
-                        error: '',
-                        transferId: meta.fileId,
-                        fromPeer: peerId,
-                        path: meta.path
-                    }
-                }
-                addMessage(message, { persist: false })
-                return state.messages[state.messages.length - 1]
-            },
-            onIncomingUpdate: (message, persist) => {
-                if (persist) {
-                    updateMessage(message).catch(() => {})
-                }
-            },
-            onIncomingComplete: (message) => {
-                saveMessage(message).catch(() => {})
-                toast.success(t('文件接收完成'), `${message.file.name} · ${formatBytes(message.file.size)}`)
-            },
-            onIncomingRejected: (peerId, meta, reason) => {
-                toast.warn(
-                    '已拒绝接收',
-                    reason === 'too-large'
-                        ? `${meta.name} 超过本机内存接收上限，请让对方改用服务器中转`
-                        : `${meta.name} 无法接收`
-                )
-            },
-            onIncomingError: (message, error) => {
-                toast.error(t('文件接收失败'), `${message.file.name}：${error.message}`)
-            },
-            onItemUpdate: (item) => {
-                if (!item?.messageId) return
-                const message = state.messages.find((entry) => entry.id === item.messageId)
-                if (!message?.file) return
-                message.file.received = item.parts.length
-                    ? Math.min(item.size, Math.round(item.sentBytes / item.parts.length))
-                    : item.sentBytes
-                message.file.complete = item.status === 'done'
-                if (['done', 'error', 'canceled'].includes(item.status) && item._persisted !== item.status) {
-                    item._persisted = item.status
-                    updateMessage(message).catch(() => {})
-                }
-            }
-        })
-        state.transfers = transfers.items
-
-        cleanupIncoming({ maxAgeMs: runtime.opfsCleanupMaxAge }).catch(() => {})
-
-        setInterval(() => {
-            state.now = Date.now()
-        }, 1000)
-
+        setInterval(() => { state.now = Date.now() }, 1000)
         window.addEventListener('beforeunload', (event) => {
-            if (transfers?.activeItem()) {
+            if (state.transfers.some((item) => ['active', 'queued'].includes(item.status))) {
                 event.preventDefault()
                 event.returnValue = ''
             }
         })
-
-        await consumeShares()
     },
 
     async retryConnection() {
-        try {
-            await signaling.connect()
-        } catch (error) {
-            toast.error(t('无法连接服务'), error.message)
-        }
+        try { await signaling?.connect() } catch (error) { toast.error(t('无法连接服务'), error.message) }
     },
 
-    setName(name) {
-        persistName(name)
-    },
+    setName(name) { persistName(name) },
 
-    async createRoom({ code, password, expiresIn, oneTime, maxUsers, name }) {
+    async createRoom({ code, password, name }) {
         persistName(name || state.name)
         state.roomLoading = true
         try {
@@ -565,12 +808,9 @@ export const actions = {
             const response = await signaling.createRoom({
                 room_id: code || '',
                 password: password || '',
-                name: state.name || '房主',
-                expires_in: expiresIn,
-                one_time: Boolean(oneTime),
-                max_users: maxUsers
+                name: state.name || '发起方'
             })
-            await this.enterRoom(response, { password })
+            attachRoom(response, { password })
             this.loadStats()
             toast.success(t('通道已创建'), t('短码 {code}', { code: groupCode(response.room_id) }))
         } catch (error) {
@@ -589,9 +829,9 @@ export const actions = {
             const response = await signaling.joinRoom({
                 room_id: code,
                 password: password || '',
-                name: state.name || '访客'
+                name: state.name || '加入方'
             })
-            await this.enterRoom(response)
+            attachRoom(response, { password })
             toast.success(t('已进入通道'), t('短码 {code}', { code: groupCode(response.room_id) }))
         } catch (error) {
             toast.error(t('加入房间失败'), error.message)
@@ -601,327 +841,116 @@ export const actions = {
         }
     },
 
-    async enterRoom(response, options = {}) {
-        mesh.closeAll()
-        transfers.clear()
-        transfers.items.splice(0, transfers.items.length)
-
-        state.room = {
-            id: response.room_id,
-            hostId: response.host_id,
-            hasPassword: Boolean(response.has_password),
-            password: options.password || '',
-            oneTime: Boolean(response.one_time),
-            maxUsers: response.max_users,
-            expiresAt: response.expires_at,
-            createdAt: response.created_at
-        }
-        state.self = {
-            id: response.self_id,
-            name: response.self_name,
-            isHost: response.host_id === response.self_id
-        }
-        state.peers = (response.peers || []).map((peer) => reactive({
-            id: peer.id,
-            name: peer.name,
-            isHost: Boolean(peer.is_host),
-            connected: false,
-            state: 'connecting',
-            stream: null,
-            screenSharing: false,
-            screenStream: null,
-            screenStreamId: '',
-            chatReady: false
-        }))
-        state.messages = []
-        state.view = 'room'
-        state.ui.inviteOpen = false
-        state.ui.queueOpen = false
-        state.ui.logsOpen = false
-        state.ui.membersOpen = false
-        state.ui.searchOpen = false
-        state.ui.search = ''
-        state.ui.lightbox = null
-
-        log.info('room', '进入房间', {
-            roomId: response.room_id,
-            self: response.self_id,
-            peers: (response.peers || []).length
-        })
-        window.history.pushState({}, '', `${window.location.pathname}${window.location.search}#/${response.room_id}`)
-        await loadHistory(response.room_id)
-        flushShares()
-    },
-
     leaveRoom() {
-        signaling.leaveRoom()
+        if (signaling && !signalingDetached) signaling.leaveRoom()
+        const wasDetached = signalingDetached
         resetRoom()
-        toast.info(t('已离开通道'), t('本地历史消息已保留'))
+        if (!wasDetached) toast.info(t('已离开通道'))
     },
 
-    async closeRoom() {
-        const ok = await confirmDialog({
-            title: '关闭房间',
-            message: '所有成员都会被移出，通道立即失效。确认关闭？',
-            confirmText: '关闭房间',
-            tone: 'error'
-        })
-        if (!ok) return
-        try {
-            await signaling.closeRoom()
-        } catch {
-            // 服务端会关闭连接，本地仍然清理
-        }
-        resetRoom()
-    },
+    closeRoom() { this.leaveRoom() },
+    kickPeer() { /* 1:1 has no kick */ },
 
-    async kickPeer(peerId) {
-        const peer = state.peers.find((item) => item.id === peerId)
-        if (!peer) return
-        const ok = await confirmDialog({
-            title: '移除成员',
-            message: `确定将「${peer.name}」移出通道？`,
-            confirmText: '移除',
-            tone: 'error'
-        })
-        if (!ok) return
-        try {
-            await signaling.kick(peerId)
-        } catch (error) {
-            toast.error('移除失败', error.message)
-        }
-    },
-
-    sendText(text) {
+    async sendText(text) {
         const value = String(text || '').trim()
         if (!value || !state.room) return
-        const message = {
-            id: nanoid(12),
-            roomId: state.room.id,
+        const message = addMessage({
+            id: nanoid(10),
+            type: 'text',
+            text: value,
             from: state.self.id,
             fromName: state.self.name,
             mine: true,
-            type: 'text',
-            text: value,
             ts: Date.now(),
             revoked: false
-        }
-        createOutgoingMessage(message)
+        })
+        const sent = await peer?.sendChat({ kind: 'text', id: message.id, text: value, ts: message.ts })
+        if (!sent) toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))
     },
 
     async sendImage(file) {
-        if (!state.room) return
+        if (!state.room || !file) return
         try {
             const compressed = await compressImage(file)
             if (compressed.dataUrl.length > 180_000) {
-                toast.info('图片较大', '已转为文件传输，避免 DataChannel 单条消息超限')
-                transfers.enqueue([wrapFile(file)])
+                toast.info(t('图片较大'), t('已转为文件传输'))
+                await sendFileBatch([{ file, path: file.name }])
                 return
             }
-            const message = {
-                id: nanoid(12),
-                roomId: state.room.id,
+            const message = addMessage({
+                id: nanoid(10),
+                type: 'image',
+                text: '',
+                image: compressed.dataUrl,
                 from: state.self.id,
                 fromName: state.self.name,
                 mine: true,
-                type: 'image',
-                image: compressed.dataUrl,
-                text: '',
                 ts: Date.now(),
                 revoked: false
-            }
-            createOutgoingMessage(message)
+            })
+            const sent = await peer?.sendChat({
+                kind: 'image',
+                id: message.id,
+                image: compressed.dataUrl,
+                ts: message.ts
+            })
+            if (!sent) toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))
         } catch (error) {
-            toast.error('图片处理失败', error.message)
+            toast.error(t('图片处理失败'), error.message)
         }
     },
 
-    sendFiles(wrappers) {
-        if (!state.room || !wrappers?.length) return
-        transfers.enqueue(wrappers)
+    async sendFiles(wrappers) {
+        if (!wrappers?.length) return
         state.ui.queueOpen = true
+        await sendFileBatch(wrappers)
     },
 
-    pauseTransfer(item) {
-        transfers.pause(item)
-    },
-
-    resumeTransfer(item) {
-        transfers.resume(item)
-    },
-
+    pauseTransfer(item) { item.status = 'canceled'; item.error = '暂不支持暂停' },
+    resumeTransfer() {},
     cancelTransfer(item) {
-        transfers.cancel(item)
+        item.status = 'canceled'
+        if (outgoingBatch) {
+            for (const entry of outgoingBatch.items) {
+                if (entry.status !== 'done') entry.status = 'canceled'
+            }
+            peer?.sendChat({ kind: 'file-cancel', batchId: outgoingBatch.batchId })
+        }
     },
 
     recallMessage(messageId) {
         const message = state.messages.find((item) => item.id === messageId)
-        if (!message || !message.mine || message.revoked) return
+        if (!message?.['mine']) return
         message.revoked = true
-        message.text = ''
-        message.image = ''
-        updateMessage(message).catch(() => {})
-        mesh.broadcast({ kind: 'recall', id: messageId })
-        toast.success(t('消息已撤回'))
-    },
-
-    async shareScreen() {
-        try {
-            await media.shareScreen()
-            if (!mesh.connectedPeers().length) {
-                toast.warn('暂无接收者', '屏幕共享已开始，等待成员加入')
-            }
-        } catch (error) {
-            toast.error('屏幕共享失败', error.name === 'NotAllowedError' ? '你取消了共享' : error.message)
-        }
-    },
-
-    stopScreenShare() {
-        media.stopShare()
-    },
-
-    async toggleMic() {
-        try {
-            await media.toggleMic()
-        } catch (error) {
-            toast.error('麦克风不可用', error.message)
-        }
-    },
-
-    async toggleCam() {
-        try {
-            await media.toggleCam()
-        } catch (error) {
-            toast.error('摄像头不可用', error.message)
-        }
-    },
-
-    hangupMedia() {
-        media.hangup()
-    },
-
-    setSearch(value) {
-        state.ui.search = value
-    },
-
-    setLightbox(index) {
-        state.ui.lightbox = index
-    },
-
-    closeLightbox() {
-        state.ui.lightbox = null
-    },
-
-    togglePanel(panel) {
-        state.ui[panel] = !state.ui[panel]
+        persistMessages()
+        peer?.sendChat({ kind: 'recall', id: messageId })
     },
 
     gallery() {
         return state.messages
             .filter((message) => message.type === 'image' && message.image && !message.revoked)
-            .map((message) => ({
-                id: message.id,
-                src: message.image,
-                fromName: message.fromName,
-                ts: message.ts
-            }))
+            .map((message) => ({ id: message.id, src: message.image, fromName: message.fromName, ts: message.ts }))
     },
 
-    openGallery(index) {
-        state.ui.lightbox = index
+    openGallery(index) { state.ui.lightbox = index },
+
+    async toggleMic() {
+        try { await media?.toggleMic() } catch (error) { toast.error(t('麦克风不可用'), error.message) }
     },
 
-    logText() {
-        return state.messages
-    }
-}
+    async toggleCam() {
+        try { await media?.toggleCam() } catch (error) { toast.error(t('摄像头不可用'), error.message) }
+    },
 
-function resetRoom() {
-    if (rejoinTimer) {
-        clearTimeout(rejoinTimer)
-        rejoinTimer = null
-    }
-    rejoinAttempts = 0
-    rejoining = false
-    if (transfers) {
-        transfers.clear()
-    }
-    if (mesh) {
-        mesh.closeAll()
-    }
-    if (media) {
-        media.hangup()
-    }
-    if (signaling) {
-        signaling.close()
-    }
-    state.connection = 'idle'
-    state.room = null
-    state.self = { id: '', name: state.name, isHost: false }
-    state.peers = []
-    state.messages = []
-    state.view = 'landing'
-    state.ui.inviteOpen = false
-    state.ui.queueOpen = false
-    state.ui.logsOpen = false
-    state.ui.membersOpen = false
-    state.ui.searchOpen = false
-    state.ui.search = ''
-    state.ui.lightbox = null
-    state.initialCode = codeFromHash()
-    window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`)
-    if (transfers) {
-        transfers.items.splice(0, transfers.items.length)
-    }
-    log.info('room', '离开房间，状态已重置')
-}
-
-export function getPeerName(peerId) {
-    return peerName(peerId)
-}
-
-async function ensureConnection() {
-    if (state.connection === 'online' && signaling?.isOpen()) {
-        return
-    }
-    await signaling.connect()
-}
-
-function scheduleRejoin(delay) {
-    if (!state.room || rejoinTimer) return
-    const wait = delay ?? Math.min(1000 * (2 ** rejoinAttempts), 8000)
-    rejoinTimer = setTimeout(async () => {
-        rejoinTimer = null
-        if (!state.room || rejoining) return
-        rejoining = true
-        const room = state.room
+    async shareScreen() {
         try {
-            await ensureConnection()
-            const response = await signaling.joinRoom({
-                room_id: room.id,
-                password: room.password || '',
-                name: state.self.name || state.name || ''
-            })
-            if (state.room?.id !== room.id) return
-            await actions.enterRoom(response, { password: room.password || '' })
-            rejoinAttempts = 0
-            toast.success(t('连接已恢复'), t('短码 {code}', { code: groupCode(room.id) }))
+            await media?.shareScreen()
+            if (!peer?.ready) toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))
         } catch (error) {
-            if (state.room?.id !== room.id) return
-            if (['ROOM_NOT_FOUND', 'ROOM_EXPIRED', 'ROOM_USED'].includes(error.code)) {
-                toast.error(t('房间已失效'), error.message)
-                resetRoom()
-                return
-            }
-            rejoinAttempts += 1
-            if (rejoinAttempts <= 5) {
-                scheduleRejoin()
-            } else {
-                toast.error(t('连接恢复失败'), error.message)
-                resetRoom()
-            }
-        } finally {
-            rejoining = false
+            toast.error(t('屏幕共享失败'), error.name === 'NotAllowedError' ? t('你取消了共享') : error.message)
         }
-    }, wait)
+    },
+
+    stopScreenShare() { media?.stopShare() },
+    hangupMedia() { media?.hangup() }
 }

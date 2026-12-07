@@ -261,10 +261,8 @@ func (s *Server) handleMessage(client *Client, session *Session, raw []byte) {
 		s.mu.Lock()
 		s.leaveLocked(client, session, "left")
 		s.mu.Unlock()
-	case "KICK":
-		err = s.kick(client, session, message)
-	case "CLOSE_ROOM":
-		err = s.closeRoom(client, session)
+	case "SIGNALING_DETACH":
+		s.detach(client, session)
 	case "TRANSFER":
 		err = s.transfer(client, session, message)
 	case "HEART_BEAT":

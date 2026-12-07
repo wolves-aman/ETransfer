@@ -308,6 +308,12 @@ export class SseSignalingClient {
         return this.send({ action: 'TRANSFER', target, type, ...payload })
     }
 
+    detach() {
+        return this.request('SIGNALING_DETACH')
+            .catch(() => {})
+            .finally(() => this.close())
+    }
+
     close() {
         this.closedByUser = true
         window.removeEventListener('pagehide', this.handlePageHide)

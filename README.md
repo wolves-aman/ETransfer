@@ -1,85 +1,76 @@
-# ETransfer · 点对点文件、聊天与屏幕共享
+# ETransfer — 1 对 1 加密文件、聊天与屏幕共享
 
-基于 WebRTC 的浏览器点对点传输工具。文件、图片、聊天与屏幕画面在参与者之间加密直连，服务器只负责房间与信令，不保存文件内容。
+基于 WebRTC 的浏览器点对点传输工具，仅支持一个房间内两名参与者。聊天、图片和文件在 WebRTC DTLS 之上再使用 ECDH + AES-GCM 做应用层加密；音视频与屏幕共享使用 WebRTC 原生 DTLS。
 
-- 前端：Vue 3 + Vue CLI，纯静态，构建到 `frontend/dist`
-- 后端：Go + Fiber，直接托管 `frontend/dist`，只提供 WS/SSE 信令
-- 传输：文件、聊天、音视频全部走 WebRTC DataChannel / MediaStream
-
-## 界面预览
-
-### 首页
-
-<img src="./docs/screenshots/landing.png" alt="ETransfer 首页" width="100%">
-
-### 房间
-
-<img src="./docs/screenshots/room.png" alt="ETransfer 房间" width="100%">
-
-### 邀请与日志
-
-<p align="center">
-  <img src="./docs/screenshots/invite.png" alt="二维码邀请" width="49%">
-  <img src="./docs/screenshots/logs.png" alt="房间日志" width="49%">
-</p>
-
-## 功能
+## 核心特性
 
 | 模块 | 能力 |
 |---|---|
-| 房间 | 6 位短码、二维码邀请、房间密码、有效期、一次性房间、房主踢人、房主迁移、2~8 人 Mesh |
-| 传输 | 多文件 / 文件夹拖拽、传输队列、暂停 / 继续 / 取消、速度与剩余时间、背压控制、OPFS 流式落盘、接收确认 |
-| 分享 | 剪贴板图片、PWA Share Target、邀请链接 |
-| 沟通 | 纯文本、图片画廊、消息持久化（IndexedDB）、搜索、撤回 |
-| 通话 | 麦克风、摄像头、屏幕共享（含系统音频）、多人 Mesh 媒体；屏幕共享独立浮窗，可拖动、缩放、最大化、沉浸全屏 |
-| 可观测 | 仅房间内可见的日志抽屉：信令、RTC、传输、媒体事件 |
+| 房间 | 1 对 1，最多 2 人；房间短码、可选密码、邀请链接 / 二维码；任意一方离开即结束 |
+| 密钥交换 | 每次会话生成临时 ECDH P-256 密钥；公钥通过 WebRTC DataChannel 交换；HKDF-SHA256 派生 AES-256-GCM 会话密钥 |
+| 信令 | 初始阶段支持 WebSocket / SSE，只交换 SDP / ICE；DataChannel 建立并完成密钥确认后关闭信令 |
+| 连接后协商 | 摄像头、麦克风、屏幕共享的后续 SDP / ICE 通过加密 DataChannel 完成，不再依赖 WS/SSE |
+| 聊天 | 纯文本、图片预览、撤回、搜索；文本和日志只保存在 `sessionStorage`，房间结束即清理 |
+| 文件 | 接收方确认后才传输；单文件选择保存位置；文件夹选择一次父目录并保持结构；拒绝会取消整批 |
+| 媒体 | 麦克风、摄像头、屏幕共享；画面使用 WebRTC DTLS |
 | 统计 | 首页显示累计创建房间数，服务端持久化到 `data/stats.json` |
 
-## 多语言与移动端
+## 安全模型
 
-- 首页和房间顶部可切换中文 / English，选择保存在 `localStorage`
-- 有效期、人数上限使用自定义 SelectMenu，不再使用原生 `<select>`
-- 移动端：隐藏侧栏、压缩顶栏、保留通话控制、适配安全区和底部弹层
+- 私钥只在内存中生成，`extractable = false`，不写入 IndexedDB / localStorage
+- 公钥在 DataChannel 内交换，信令服务器看不到公钥
+- 派生：`ECDH P-256 -> HKDF-SHA256 -> AES-256-GCM`
+- 聊天、图片、文件分块、文件元数据、DataChannel 内的 SDP/ICE 都使用会话密钥加密
+- 每条消息 / 每个文件分块使用独立随机 96-bit IV；文件分块的 AAD 包含 `batchId/fileId/index`
+- 房间结束立即丢弃会话密钥
+- 媒体本身只使用 WebRTC DTLS
+- 本地聊天 / 图片不落盘；已由用户保存到磁盘的文件按用户选择保留
+- 升级时清理旧版本的 IndexedDB / OPFS 数据
+
+### 限制
+
+- 恶意信令服务器如果主动替换 WebRTC SDP 指纹，仍可能做中间人；本项目选择信任信令服务器
+- 音视频 / 屏幕共享没有额外应用层加密，只依赖 WebRTC DTLS
+- 当前不支持断线恢复；任意一方断开或离开后，需要重新建房、重新邀请
+- 应用层加密只保护传输，不保护已保存到磁盘的文件
 
 ## 架构
 
 ```text
-浏览器 A ── WS / POST+SSE ──┐
-                            ├── Go + Fiber：房间 / 信令（唯一后端）
-浏览器 B ── WS / POST+SSE ──┘
-    │
-    └── WebRTC Mesh：DataChannel（聊天/文件） + Media（音视频/屏幕）
+浏览器 A ── WS/SSE ── Go + Fiber 信令 ── WS/SSE ── 浏览器 B
+                │ 只转发初始 SDP/ICE
+                ▼
+        WebRTC DataChannel
+  control / chat / file
+        │
+        ├── ECDH P-256 + HKDF + AES-GCM
+        ├── 后续 SDP/ICE（加密）
+        └── 聊天 / 文件分块
+
+        WebRTC MediaStream（DTLS）
+        └── 麦克风 / 摄像头 / 屏幕共享
 ```
 
-Go 服务同时托管：
+初始连接完成后：
 
-```text
-/                 frontend/dist 静态文件
-/ws               WebSocket 信令（SIGNAL_TRANSPORT=both|ws）
-/api/events       SSE 下行（SIGNAL_TRANSPORT=both|sse）
-/api/signal       SSE 上行
-/api/stats        创建房间计数
-/health           健康检查
-```
+1. 双方在 `control` DataChannel 交换临时公钥
+2. 派生会话密钥并互相确认
+3. 客户端发送 `SIGNALING_DETACH` 并关闭 WS/SSE
+4. 之后所有业务和后续协商都在 WebRTC 内完成
 
 ## 快速开始
 
 要求 Node.js >= 18.17、Go >= 1.26。
 
 ```bash
-# 1. 构建前端并生成 embed 资源
 go generate .
-
-# 2. 编译单二进制
 go build -trimpath -ldflags="-s -w" -o etransfer .
-
-# 3. 启动
 ./etransfer
 ```
 
 打开 `http://localhost:9090`。
 
-开发模式（读取外部 `frontend/dist`，不嵌入）：
+开发模式（读取外部 `frontend/dist`）：
 
 ```bash
 go run -tags dev .
@@ -87,15 +78,13 @@ go run -tags dev .
 
 ## 信令传输
 
-默认同时启动 WebSocket 和 SSE：
-
 ```bash
 SIGNAL_TRANSPORT=both go run .   # 默认
 SIGNAL_TRANSPORT=ws go run .     # 只开 WS
 SIGNAL_TRANSPORT=sse go run .    # 只开 SSE
 ```
 
-客户端默认 WebSocket；使用 SSE 时：
+客户端默认 WebSocket；使用 SSE：
 
 ```js
 window.SIGNAL_TRANSPORT = 'sse'
@@ -107,12 +96,6 @@ window.SIGNAL_TRANSPORT = 'sse'
 http://localhost:9090/?transport=sse
 ```
 
-- `ws`：`/api/events`、`/api/signal` 返回 404
-- `sse`：不接受 `/ws` upgrade
-- `both`：两种同时可用
-
-SSE 首帧返回 `client_id` + `token`，后续上行消息 POST 到 `/api/signal`。
-
 ## 配置
 
 | 环境变量 | 默认值 | 说明 |
@@ -121,45 +104,48 @@ SSE 首帧返回 `client_id` + `token`，后续上行消息 POST 到 `/api/signa
 | `STATIC_DIR` | `frontend/dist` | 前端构建目录 |
 | `SIGNAL_TRANSPORT` | `both` | `both` / `ws` / `sse` |
 | `ALLOWED_ORIGINS` | 空 | CORS 白名单，逗号分隔 |
-| `MAX_USERS` | `8` | 单房间人数上限 |
 | `MAX_ROOM_ID_LENGTH` | `12` | 房间号最大长度 |
-| `DEFAULT_EXPIRY_MINUTES` | `180` | 默认有效期 |
-| `MAX_EXPIRY_MINUTES` | `1440` | 最长有效期 |
 | `MAX_PAYLOAD` | `65536` | 单条消息最大字节数 |
-| `STATS_FILE` | `data/stats.json` | 房间创建计数持久化文件；留空则只保存在内存 |
+| `STATS_FILE` | `data/stats.json` | 房间创建计数持久化文件；留空只保存在内存 |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` / `fatal` |
 
-## 连接恢复
+## 文件接收规则
 
-- WebSocket 服务端每 20 秒发送一次 ping + `HEART_BEAT`，避免反向代理 / NAT 空闲超时
-- 浏览器后台标签页的 JS 定时器被节流时，服务端心跳仍然有效
-- 信令断开后客户端自动重连并重入房间，空房间保留 60 秒等待恢复
-- 一次性房间仍按原规则：成员离开即销毁
+- 发送方先发送文件元数据，不直接发送内容
+- 接收方对整批文件确认一次
+- 拒绝：整批取消，发送方停止
+- 接受：
+  - 普通多文件：每个文件选择保存位置
+  - 文件夹：选择一次父目录，保持相对路径
+  - 不支持 File System Access API 的单个文件：回退为浏览器下载
+  - 不支持目录选择 API 的文件夹：提示不支持并取消
+- 图片不写入文件系统，只在当前会话内存中预览
+
+## 本地数据
+
+- 聊天文本、系统消息、房间日志：`sessionStorage`
+- 图片：内存 Blob / data URL，房间结束释放
+- 文件：由用户选择保存位置后直接写盘
+- 不使用 IndexedDB / OPFS 作为会话历史
+- 房间结束或刷新页面会清空会话数据
 
 ## 日志
 
 服务端使用 zap，JSON 输出到 stdout：
 
 ```json
-{"level":"info","ts":"2026-11-01T12:00:00.000+0800","caller":"signaling/server.go:59","msg":"connection_open","transport":"ws","client_id":"...","request_id":"...","ip":"127.0.0.1"}
+{"level":"info","ts":"...","caller":"signaling/server.go:67","msg":"connection_open","transport":"ws","client_id":"...","request_id":"...","ip":"..."}
 ```
 
-- `LOG_LEVEL=debug` 可输出调试日志；默认 `info`
-- 记录 HTTP 请求、WS/SSE 连接、房间创建/加入/离开/踢人/关闭、错误
-- 跳过 `/health` 和静态资源访问日志
-- 支持 `X-Request-ID`，没有则自动生成
 - 不记录密码、SDP、ICE candidate、SSE token
-- 运行中的 `fatal` 只写日志不退出；启动失败记录 `fatal` 后退出 1
+- 支持 `X-Request-ID`，没有则自动生成
+- 跳过 `/health` 和静态资源访问日志
 
 ## PWA
 
 - `frontend/public/manifest.webmanifest` 声明安装信息与 Share Target
 - `frontend/public/sw.js` 缓存应用壳，并处理 `POST /share-target`
 - 仅生产构建注册 Service Worker
-
-## 大文件接收
-
-接收端优先使用 OPFS 流式写入，避免把大文件全部放进内存；不支持 OPFS 时退回内存，并限制在 128MB 内。发送端使用 64KB 分片、`bufferedAmount` 背压和接收端 ACK 窗口。
 
 ## TURN
 
@@ -176,11 +162,13 @@ SSE 首帧返回 `client_id` + `token`，后续上行消息 POST 到 `/api/signa
 </script>
 ```
 
+TURN 只转发加密后的 WebRTC 流量，看不到聊天/文件明文；但静态 TURN 凭证会暴露在前端，生产环境应使用短期凭证。
+
 ## 目录
 
 ```text
-frontend/                Vue 3 前端源码
-internal/                Go 业务包（config/protocol/room/signaling/web/app）
+frontend/                Vue 3 前端
+internal/                Go 业务包
 main.go                  单二进制入口
 assets_*.go              内嵌 / 开发模式静态资源
 docs/screenshots/        README 截图
@@ -194,13 +182,13 @@ go build -trimpath -ldflags="-s -w" -o etransfer .
 cd frontend && npm run lint && npm run build
 ```
 
-## Vercel Services（尝试）
+## Vercel Services（实验）
 
-`vercel.json` 使用 Vercel Services 把 Go 服务作为单个 `app` service：
+`vercel.json` 使用 Vercel Services 将 Go 服务作为单个 `app` service：
 
 - `runtime: go`
-- 构建时先执行 `frontend` 的 `npm ci && npm run build`
+- 构建时先执行前端 `npm ci && npm run build`
 - 再 `go build`，前端通过 `go:embed` 进入二进制
 - 所有路径 rewrite 到 `app`
 
-这依赖 Vercel 账号支持 **Services + Go runtime**。如果控制台提示 runtime 不支持，Vercel 就不能运行这个常驻 GoFiber 服务，改用 Railway / Fly.io / VPS 或容器部署。
+该配置依赖 Vercel 账号支持 **Services + Go runtime**。如果不支持，需要改用 Railway / Fly.io / VPS 或容器部署。

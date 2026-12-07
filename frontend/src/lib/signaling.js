@@ -171,6 +171,12 @@ export class SignalingClient {
         this.send({ action: 'LEAVE_ROOM' })
     }
 
+    detach() {
+        return this.request('SIGNALING_DETACH')
+            .catch(() => {})
+            .finally(() => this.close())
+    }
+
     kick(peerId) {
         return this.request('KICK', { peer_id: peerId })
     }
