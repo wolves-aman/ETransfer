@@ -17,7 +17,7 @@
                         <button class="btn ghost sm" type="button" @click="$emit('reject')">
                             {{ t('不一致，终止') }}
                         </button>
-                        <button class="btn primary sm" type="button" :disabled="confirmed" @click="$emit('confirm')">
+                        <button class="btn primary sm" type="button" data-autofocus :disabled="confirmed" @click="$emit('confirm')">
                             {{ confirmed ? t('等待对方确认…') : t('安全码一致') }}
                         </button>
                     </div>

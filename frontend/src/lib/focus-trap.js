@@ -52,7 +52,8 @@ export function useFocusTrap(open, container, { onEscape } = {}) {
             previous = document.activeElement
             await nextTick()
             const items = focusable()
-            ;(items[0] || container.value)?.focus?.()
+            const preferred = container.value?.querySelector?.('[data-autofocus]')
+            ;(preferred || items[0] || container.value)?.focus?.()
             document.addEventListener('keydown', onKeydown)
         } else {
             stop()
