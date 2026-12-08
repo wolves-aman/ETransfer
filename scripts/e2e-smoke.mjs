@@ -5,7 +5,7 @@ import path from 'node:path'
 
 const root = path.resolve(import.meta.dirname, '..')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const serverBin = process.env.E2E_SERVER_BIN || path.join(root, process.platform === 'win32' ? 'etransfer.exe' : 'etransfer')
+const serverBin = path.resolve(root, process.env.E2E_SERVER_BIN || (process.platform === 'win32' ? 'etransfer.exe' : 'etransfer'))
 const serverPort = Number(process.env.E2E_PORT || 9097)
 const chromeCandidates = [
     process.env.CHROME_PATH,
@@ -27,6 +27,7 @@ if (!fs.existsSync(serverBin)) {
 }
 
 let server = null
+let serverOutput = ''
 const browsers = []
 let failed = false
 
@@ -35,20 +36,24 @@ function startServer() {
     server = spawn(serverBin, [], {
         cwd: root,
         env: { ...process.env, PORT: String(serverPort), STATS_FILE: stats, LOG_LEVEL: 'warn' },
-        stdio: 'ignore',
+        stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true
     })
+    server.stdout.on('data', (chunk) => { serverOutput += chunk.toString() })
+    server.stderr.on('data', (chunk) => { serverOutput += chunk.toString() })
+    server.on('error', (error) => { serverOutput += String(error) })
 }
 
 async function waitServer() {
+    let lastError = null
     for (let i = 0; i < 80; i += 1) {
         try {
             const response = await fetch(`http://127.0.0.1:${serverPort}/health`)
             if (response.ok) return
-        } catch { /* retry */ }
+        } catch (error) { lastError = error }
         await sleep(100)
     }
-    throw new Error('server did not become healthy')
+    throw new Error(`server did not become healthy: ${lastError?.message || ''} ${serverOutput.slice(0, 1000)}`)
 }
 
 class CdpPage {
