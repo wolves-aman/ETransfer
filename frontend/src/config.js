@@ -24,6 +24,7 @@ export const runtime = {
     wsUrl: window.WSURL || `${protocol}//${host}:9090`,
     apiBase,
     signalTransport: signalTransport === 'sse' ? 'sse' : 'ws',
+    iceTransportPolicy: window.WEBRTC_CONFIG?.iceTransportPolicy === 'relay' ? 'relay' : 'all',
     iceServers: window.WEBRTC_CONFIG?.iceServers || [
         { urls: 'stun:stun.l.google.com:19302' },
         { urls: 'stun:stun1.l.google.com:19302' }

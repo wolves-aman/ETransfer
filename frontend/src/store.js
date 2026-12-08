@@ -237,6 +237,7 @@ function createPeer(info, initiator) {
     peerInfo = info
     peer = new SecurePeer({
         iceServers: runtime.iceServers,
+        iceTransportPolicy: runtime.iceTransportPolicy,
         initiator,
         onSignal: (target, type, payload) => signaling?.signal(target, type, payload),
         onChat: handleChat,

@@ -28,6 +28,7 @@ const FILE = 'file'
 export class SecurePeer {
     constructor({
         iceServers,
+        iceTransportPolicy = 'all',
         initiator = false,
         onSignal,
         onChat,
@@ -44,6 +45,7 @@ export class SecurePeer {
         onDiagnostics
     }) {
         this.iceServers = iceServers || []
+        this.iceTransportPolicy = iceTransportPolicy === 'relay' ? 'relay' : 'all'
         this.initiator = initiator
         this.polite = !initiator
         this.onSignal = onSignal
@@ -133,7 +135,7 @@ export class SecurePeer {
 
     createPeerConnection() {
         if (this.pc) return
-        const pc = new RTCPeerConnection({ iceServers: this.iceServers })
+        const pc = new RTCPeerConnection({ iceServers: this.iceServers, iceTransportPolicy: this.iceTransportPolicy })
         this.pc = pc
         this.startHandshakeTimer()
         pc.onicecandidate = (event) => {

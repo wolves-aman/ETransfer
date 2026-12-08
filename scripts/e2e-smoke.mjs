@@ -7,6 +7,8 @@ const root = path.resolve(import.meta.dirname, '..')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const serverBin = path.resolve(root, process.env.E2E_SERVER_BIN || (process.platform === 'win32' ? 'etransfer.exe' : 'etransfer'))
 const serverPort = Number(process.env.E2E_PORT || 9097)
+const relayMode = process.env.E2E_RELAY === '1'
+const turnUrl = process.env.E2E_TURN_URL || ''
 const chromeCandidates = [
     process.env.CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -35,7 +37,13 @@ function startServer() {
     const stats = path.join(os.tmpdir(), `etransfer-e2e-${process.pid}.json`)
     server = spawn(serverBin, [], {
         cwd: root,
-        env: { ...process.env, PORT: String(serverPort), STATS_FILE: stats, LOG_LEVEL: 'warn' },
+        env: {
+            ...process.env,
+            PORT: String(serverPort),
+            STATS_FILE: stats,
+            LOG_LEVEL: 'warn',
+            ...(relayMode && turnUrl ? { TURN_URLS: turnUrl, TURN_SECRET: process.env.TURN_SECRET || 'testsecret' } : {})
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true
     })
@@ -151,8 +159,9 @@ try {
     const a = await CdpPage.launch(9601)
     const b = await CdpPage.launch(9602)
 
-    await a.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('etransfer-locale', 'zh')" })
-    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('etransfer-locale', 'zh')" })
+    const initScript = "localStorage.setItem('etransfer-locale', 'zh');" + (relayMode ? "window.WEBRTC_CONFIG = { iceTransportPolicy: 'relay' };" : '')
+    await a.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript })
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript })
     await a.send('Page.navigate', { url: `http://127.0.0.1:${serverPort}/` })
     await a.waitFor("Boolean(document.querySelector('.create-card'))")
     await a.fill('#name', 'Alice')
@@ -177,6 +186,7 @@ try {
     await a.waitFor("!document.querySelector('.safety-code')")
     await b.waitFor("!document.querySelector('.safety-code')")
     await a.waitFor("document.querySelector('.room-meta-chips')?.innerText.includes('安全码已验证')")
+    if (relayMode) await a.waitFor("document.querySelector('.room-meta-chips')?.innerText.includes('TURN 中继')", 30_000)
 
     await a.fill('.composer textarea', 'e2e encrypted message')
     await a.evaluate("document.querySelector('.send-btn').click()")
@@ -215,7 +225,7 @@ try {
         throw new Error(`browser errors: ${JSON.stringify({ a: a.errors, b: b.errors })}`)
     }
     console.log('E2E PASS')
-    console.log(JSON.stringify({ code: codeA, chat: true, fileBytes: savedBytes.length, fileVerified: true }))
+    console.log(JSON.stringify({ code: codeA, chat: true, fileBytes: savedBytes.length, fileVerified: true, relay: relayMode || undefined }))
     a.close()
     b.close()
 } catch (error) {
