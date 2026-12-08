@@ -151,6 +151,8 @@ try {
     const a = await CdpPage.launch(9601)
     const b = await CdpPage.launch(9602)
 
+    await a.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('etransfer-locale', 'zh')" })
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('etransfer-locale', 'zh')" })
     await a.send('Page.navigate', { url: `http://127.0.0.1:${serverPort}/` })
     await a.waitFor("Boolean(document.querySelector('.create-card'))")
     await a.fill('#name', 'Alice')
