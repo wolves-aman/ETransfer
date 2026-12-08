@@ -13,19 +13,7 @@
     <link rel="apple-touch-icon" href="<%= BASE_URL %>icons/icon-180.png">
     <link rel="manifest" href="<%= BASE_URL %>manifest.webmanifest">
     <title>ETransfer · 1 对 1 端到端加密传输</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: #020705; }
-      #app { height: 100%; }
-      .boot {
-        height: 100%;
-        display: grid;
-        place-items: center;
-        color: #54ffa8;
-        font-family: "Cascadia Code", Consolas, monospace;
-        font-size: 10px;
-        letter-spacing: .3em;
-      }
-    </style>
+    <link rel="stylesheet" href="<%= BASE_URL %>boot.css">
   </head>
   <body>
     <noscript>
@@ -34,24 +22,7 @@
     <div id="app">
       <div class="boot">ETRANSFER / BOOTING…</div>
     </div>
-    <script>
-      // 开发环境：Vue CLI 跑在 8080，信令与 API 在 9090。
-      // 生产环境：默认同域 wss://host/ws 与 /api，可按部署方式覆盖 window.WSURL / window.API_URL。
-      (function () {
-        var dev = location.port === '8080'
-        var secure = location.protocol === 'https:'
-        if (window.WSURL === undefined) {
-          window.WSURL = dev
-            ? (secure ? 'wss://' : 'ws://') + location.hostname + ':9090'
-            : (secure ? 'wss://' : 'ws://') + location.host + '/ws'
-        }
-        if (window.API_URL === undefined) {
-          window.API_URL = dev
-            ? location.protocol + '//' + location.hostname + ':9090'
-            : ''
-        }
-      })()
-    </script>
+    <script src="<%= BASE_URL %>boot.js"></script>
     <!-- built files will be auto injected -->
   </body>
 </html>

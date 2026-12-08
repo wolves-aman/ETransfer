@@ -1,6 +1,6 @@
 /* ETransfer service worker: app shell cache */
-const CACHE = 'etransfer-shell-v4'
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png']
+const CACHE = 'etransfer-shell-v5'
+const SHELL = ['./', './index.html', './boot.css', './boot.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png']
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
