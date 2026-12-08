@@ -185,6 +185,10 @@ TURN_EXTERNAL_IP=203.0.113.10 docker compose up -d
 
 `network_mode: host` 的 coturn 仅适用于 Linux；云主机需放行 3478/UDP 和 49160–49200/UDP。
 
+## 许可证
+
+本项目采用 MIT License，见 [LICENSE](LICENSE)。托管服务运营者还需补充 [TERMS.md](TERMS.md) 中的运营主体与管辖地。
+
 ## 目录
 
 ```text
