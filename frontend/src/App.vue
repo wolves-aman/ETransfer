@@ -1,4 +1,5 @@
 <template>
+    <a class="skip-link" href="#main">{{ t('跳到主要内容') }}</a>
     <svg width="24" height="24" class="icon-sprite" aria-hidden="true">
         <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
         <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
@@ -66,6 +67,7 @@ import LandingView from './components/LandingView.vue'
 import RoomView from './components/RoomView.vue'
 import FeedbackHost from './components/FeedbackHost.vue'
 import { state, actions } from './store'
+import { t } from './lib/i18n'
 
 onMounted(() => {
     actions.init()

@@ -17,7 +17,7 @@
   --cyan:#63f4ff;
   --text:#e9fff4;
   --muted:#8db6a3;
-  --dim:#4f7564;
+  --dim:#6d9583;
   --danger:#ff7d8c;
   --warn:#ffd166;
   --mono:"JetBrains Mono","Cascadia Code","SFMono-Regular",Consolas,ui-monospace,monospace;
@@ -437,9 +437,6 @@ button{cursor:pointer}
   .room-main{grid-template-columns:1fr}
   .rail{display:none}
   .chat{min-height:640px}
-  .system-main{grid-template-columns:1fr 1fr}
-  .sys-col:last-child{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;align-items:start}
-  .sys-col:last-child .sys-title{grid-column:1/-1}
 }
 @media (max-width:760px){
   .screen{min-height:100vh;overflow:visible}
@@ -460,10 +457,7 @@ button{cursor:pointer}
   .o3{width:310px;height:310px}
   .float-tag{display:none}
   .create-card{padding:22px;width:100%}
-  .screen-foot{padding-bottom:60px;font-size:7px}
-  .page-nav{bottom:12px}
-  .page-nav a{padding:0 10px}
-  .page-nav a span{display:none}
+  .screen-foot{padding-bottom:60px;font-size:9px}
   .room-main{padding:12px;gap:12px}
   .room-chip strong{font-size:10px;letter-spacing:.1em}
   .chat-head{padding:0 14px;flex-basis:60px}
@@ -475,10 +469,6 @@ button{cursor:pointer}
   .composer{padding:10px 12px 12px}
   .composer-hint{display:none}
   .share-float{display:none}
-  .system-main{grid-template-columns:1fr;padding:26px 18px 80px}
-  .sys-col:last-child{display:flex}
-  .type-display{font-size:76px}
-  .system-specs{grid-template-columns:1fr 1fr;margin-top:8px}
   .screen-foot span:last-child{display:none}
 }
 @media (prefers-reduced-motion:reduce){

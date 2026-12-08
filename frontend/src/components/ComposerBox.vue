@@ -16,20 +16,20 @@
                 @paste="onPaste"
             ></textarea>
             <div class="composer-bar">
-                <button class="icon-btn tip" type="button" :data-tip="t('发送文件')" :disabled="!canSend" @click="$emit('pick', 'file')">
+                <button class="icon-btn tip" type="button" :data-tip="t('发送文件')" :aria-label="t('发送文件')" :disabled="!canSend" @click="$emit('pick', 'file')">
                     <AppIcon name="paperclip" />
                 </button>
-                <button class="icon-btn tip" type="button" :data-tip="t('发送图片')" :disabled="!canSend" @click="$emit('pick', 'image')">
+                <button class="icon-btn tip" type="button" :data-tip="t('发送图片')" :aria-label="t('发送图片')" :disabled="!canSend" @click="$emit('pick', 'image')">
                     <AppIcon name="image" />
                 </button>
-                <button class="icon-btn tip" type="button" :data-tip="t('发送文件夹')" :disabled="!canSend" @click="$emit('pick', 'folder')">
+                <button class="icon-btn tip" type="button" :data-tip="t('发送文件夹')" :aria-label="t('发送文件夹')" :disabled="!canSend" @click="$emit('pick', 'folder')">
                     <AppIcon name="folder" />
                 </button>
-                <button class="icon-btn tip" type="button" :data-tip="t('共享屏幕')" :disabled="!canSend" @click="$emit('screen')">
+                <button class="icon-btn tip" type="button" :data-tip="t('共享屏幕')" :aria-label="t('共享屏幕')" :disabled="!canSend" @click="$emit('screen')">
                     <AppIcon name="monitor" />
                 </button>
                 <span class="composer-hint">{{ t('ENTER 发送 · SHIFT+ENTER 换行') }}</span>
-                <button class="send-btn" type="button" aria-label="发送" :disabled="!canSend || !text.trim()" @click="send">
+                <button class="send-btn" type="button" :aria-label="t('发送')" :disabled="!canSend || !text.trim()" @click="send">
                     <AppIcon name="send" />
                 </button>
             </div>

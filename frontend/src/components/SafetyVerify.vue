@@ -2,7 +2,7 @@
     <Teleport to="body">
         <Transition name="modal" appear>
             <div v-if="open" class="dialog-veil">
-                <div class="dialog-card safety-card" role="dialog" aria-modal="true" aria-labelledby="safety-title">
+                <div ref="cardRef" class="dialog-card safety-card" role="dialog" aria-modal="true" aria-labelledby="safety-title" tabindex="-1">
                     <div class="dialog-head">
                         <span class="dialog-ic"><AppIcon name="shield" /></span>
                         <span class="mono-label">VERIFY</span>
@@ -28,9 +28,10 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { t } from '../lib/i18n'
+import { useFocusTrap } from '../lib/focus-trap'
 
 const props = defineProps({
     open: { type: Boolean, default: false },
@@ -39,6 +40,9 @@ const props = defineProps({
 })
 
 defineEmits(['confirm', 'reject'])
+
+const cardRef = ref(null)
+useFocusTrap(computed(() => props.open), cardRef)
 
 const groups = computed(() => {
     const value = String(props.code || '')

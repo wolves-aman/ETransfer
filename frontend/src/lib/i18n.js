@@ -16,7 +16,8 @@ const english = {
     '基于 WebRTC 的点对点传输。文件、图片、语音与屏幕画面在两端之间加密直连，服务器只负责牵线，不保存任何内容。':
         'Peer-to-peer transfer over WebRTC. Files, images, voice and screen streams travel encrypted between peers. The server only helps them meet.',
     '云端留存': 'Cloud retention',
-    '文件大小': 'File size',
+    '无需账号': 'No account',
+    '跳到主要内容': 'Skip to main content',
     'WebRTC 直连': 'WebRTC direct',
     'DTLS 加密': 'DTLS encrypted',
     '房间密码': 'Room password',
@@ -107,6 +108,7 @@ const english = {
         'Establishing the P2P data channel. Messages will work once it is ready.',
     '输入消息，或把文件拖进来…': 'Type a message, or drop files here…',
     '等待通道建立…': 'Waiting for the channel…',
+    '发送': 'Send',
     '发送文件': 'Send files',
     '发送图片': 'Send images',
     '发送文件夹': 'Send folder',

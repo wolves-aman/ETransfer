@@ -26,7 +26,7 @@
             </div>
         </header>
 
-        <main class="landing-main">
+        <main id="main" class="landing-main" tabindex="-1">
             <div class="hero">
                 <div class="eyebrow"><span class="eyebrow-line"></span> PEER-TO-PEER / NO CLOUD / NO TRACE</div>
                 <h1>{{ t('文件不落地，') }}<br><span class="grad-text">{{ t('直达') }}</span>{{ t('对方屏幕') }}<span class="cursor"></span></h1>
@@ -35,7 +35,7 @@
                 <div class="hero-facts">
                     <div class="fact"><strong>0<small>KB</small></strong><span>{{ t('云端留存') }}</span></div>
                     <div class="fact"><strong>2<small>PEERS</small></strong><span>{{ t('1 对 1 房间') }}</span></div>
-                    <div class="fact"><strong>∞<small>SIZE</small></strong><span>{{ t('文件大小') }}</span></div>
+                    <div class="fact"><strong>0<small>ACCOUNT</small></strong><span>{{ t('无需账号') }}</span></div>
                     <div class="fact"><strong>{{ state.stats.roomsCreated ?? '—' }}<small>ROOMS</small></strong><span>{{ t('累计创建') }}</span></div>
                 </div>
 

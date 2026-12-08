@@ -29,7 +29,7 @@
 
         <Transition name="modal">
             <div v-if="feedback.dialog" class="dialog-veil feedback-veil" @click.self="settleDialog(false)">
-                <div class="dialog-card" role="dialog" aria-modal="true">
+                <div ref="dialogRef" class="dialog-card" role="dialog" aria-modal="true" tabindex="-1">
                     <div class="dialog-head">
                         <span class="dialog-ic" :class="feedback.dialog.tone">
                             <AppIcon :name="feedback.dialog.tone === 'error' ? 'alert' : 'shield'" />
@@ -57,6 +57,12 @@
 </template>
 
 <script setup>
+import { computed, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { feedback, dismissToast, settleDialog } from '../lib/feedback'
+import { useFocusTrap } from '../lib/focus-trap'
+
+const dialogRef = ref(null)
+const dialogOpen = computed(() => Boolean(feedback.dialog))
+useFocusTrap(dialogOpen, dialogRef, { onEscape: () => settleDialog(false) })
 </script>

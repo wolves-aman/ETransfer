@@ -24,21 +24,21 @@
                     {{ connectedPeers.length + 1 }} ONLINE
                 </span>
                 <LangSwitch />
-                <button class="icon-btn tip" type="button" :data-tip="t('邀请 / 二维码')" @click="state.ui.inviteOpen = true">
+                <button class="icon-btn tip" type="button" :data-tip="t('邀请 / 二维码')" :aria-label="t('邀请 / 二维码')" @click="state.ui.inviteOpen = true">
                     <AppIcon name="qr" />
                 </button>
-                <button class="icon-btn tip" type="button" :data-tip="t('传输队列')" @click="state.ui.queueOpen = true">
+                <button class="icon-btn tip" type="button" :data-tip="t('传输队列')" :aria-label="t('传输队列')" @click="state.ui.queueOpen = true">
                     <AppIcon name="upload" />
                     <span v-if="activeTransfers" class="badge-count">{{ activeTransfers }}</span>
                 </button>
-                <button class="icon-btn tip" type="button" :data-tip="t('房间日志')" @click="state.ui.logsOpen = true">
+                <button class="icon-btn tip" type="button" :data-tip="t('房间日志')" :aria-label="t('房间日志')" @click="state.ui.logsOpen = true">
                     <AppIcon name="terminal" />
                 </button>
                 <button class="btn ghost sm" type="button" @click="leaveRoom">{{ t('离开') }}</button>
             </div>
         </header>
 
-        <main class="room-main">
+        <main id="main" class="room-main" tabindex="-1">
             <aside class="rail">
                 <div class="panel">
                     <div class="panel-head"><span>{{ t('通道状态') }}</span><span class="secure"><AppIcon name="lock" /> LIVE</span></div>
