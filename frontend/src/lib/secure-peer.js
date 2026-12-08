@@ -1,7 +1,7 @@
 import { log } from './logger'
 import {
     confirmKey,
-    deriveAesKey,
+    deriveSessionKey,
     decryptBytes,
     decryptJson,
     encryptBytes,
@@ -37,6 +37,8 @@ export class SecurePeer {
         onStream,
         onScreenStream,
         onReady,
+        onVerified,
+        onVerificationFailed,
         onClosed,
         onError
     }) {
@@ -51,6 +53,8 @@ export class SecurePeer {
         this.onStream = onStream
         this.onScreenStream = onScreenStream
         this.onReady = onReady
+        this.onVerified = onVerified
+        this.onVerificationFailed = onVerificationFailed
         this.onClosed = onClosed
         this.onError = onError
 
@@ -77,6 +81,10 @@ export class SecurePeer {
         this.peerPublic = ''
         this.keyPair = null
         this.aesKey = null
+        this.safetyCode = ''
+        this.verified = false
+        this.localVerified = false
+        this.remoteVerified = false
         this.keyPromise = this.prepareKey()
         this.deriving = null
     }
@@ -92,7 +100,7 @@ export class SecurePeer {
             name: this.peerName || '对端',
             connected: Boolean(this.pc && this.pc.connectionState === 'connected'),
             state: this.pc?.connectionState || 'new',
-            chatReady: Boolean(this.chat && this.chat.readyState === 'open' && this.ready),
+            chatReady: Boolean(this.chat && this.chat.readyState === 'open' && this.verified),
             stream: this.remoteStream
         }
     }
@@ -293,8 +301,39 @@ export class SecurePeer {
                 await this.handleSignal(this.peerId, value)
                 return
             }
+            if (value.kind === 'verify') {
+                this.handleVerification(value)
+                return
+            }
             this.onControl?.(value)
         }
+    }
+
+    handleVerification(value) {
+        if (!this.safetyCode || value.code !== this.safetyCode) {
+            this.onVerificationFailed?.()
+            return
+        }
+        this.remoteVerified = true
+        this.maybeVerified()
+    }
+
+    confirmVerification() {
+        if (!this.ready || this.verified) return
+        this.localVerified = true
+        this.sendControl({ kind: 'verify', code: this.safetyCode })
+            .then((sent) => {
+                if (!sent) this.onVerificationFailed?.()
+            })
+            .catch(() => this.onVerificationFailed?.())
+        this.maybeVerified()
+    }
+
+    maybeVerified() {
+        if (this.verified || !this.localVerified || !this.remoteVerified) return
+        this.verified = true
+        this.emitPeer()
+        this.onVerified?.()
     }
 
     async tryDerive() {
@@ -305,12 +344,19 @@ export class SecurePeer {
             if (this.aesKey || !this.myPublic) return
             const peerKey = await importPublicKey(this.peerPublic)
             const salt = new TextEncoder().encode([this.myNonce, this.peerNonce].sort().join('|'))
-            this.aesKey = await deriveAesKey(
+            const transcript = [
+                ...[this.myPublic, this.peerPublic].sort(),
+                ...[this.myNonce, this.peerNonce].sort()
+            ].join('|')
+            const session = await deriveSessionKey(
                 this.keyPair.privateKey,
                 peerKey,
                 salt,
-                'etransfer-1to1-aes-256-gcm-v1'
+                'etransfer-1to1-aes-256-gcm-v1',
+                transcript
             )
+            this.aesKey = session.key
+            this.safetyCode = session.safetyCode
             const packet = await confirmKey(
                 this.aesKey,
                 ...[this.myPublic, this.peerPublic].sort(),
@@ -333,7 +379,7 @@ export class SecurePeer {
         }
         this.ready = true
         this.emitPeer()
-        this.onReady?.()
+        this.onReady?.(this.safetyCode)
     }
 
     handleChatMessage(raw) {
@@ -350,7 +396,7 @@ export class SecurePeer {
     }
 
     async sendChat(payload) {
-        if (!this.ready || !this.chat || this.chat.readyState !== 'open') return false
+        if (!this.verified || !this.chat || this.chat.readyState !== 'open') return false
         const packet = await encryptJson(this.aesKey, payload, 'chat')
         this.chat.send(JSON.stringify({ type: 'chat', ...packet }))
         return true
@@ -424,7 +470,7 @@ export class SecurePeer {
     }
 
     connectedPeers() {
-        return this.ready ? [{ id: this.peerId, name: this.peerName }] : []
+        return this.verified ? [{ id: this.peerId, name: this.peerName }] : []
     }
 
     setScreenStreamId(streamId) {

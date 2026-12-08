@@ -37,20 +37,30 @@ export async function importPublicKey(value) {
     )
 }
 
-export async function deriveAesKey(privateKey, peerPublicKey, salt, info) {
+export async function deriveSessionKey(privateKey, peerPublicKey, salt, info, transcript) {
     const shared = await crypto.subtle.deriveBits(
         { name: 'ECDH', public: peerPublicKey },
         privateKey,
         256
     )
     const hkdf = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey'])
-    return crypto.subtle.deriveKey(
+    const key = await crypto.subtle.deriveKey(
         { name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode(info) },
         hkdf,
         { name: 'AES-GCM', length: 256 },
         false,
         ['encrypt', 'decrypt']
     )
+    const transcriptBytes = enc.encode(transcript)
+    const material = new Uint8Array(shared.byteLength + transcriptBytes.byteLength)
+    material.set(new Uint8Array(shared), 0)
+    material.set(transcriptBytes, shared.byteLength)
+    const digest = await crypto.subtle.digest('SHA-256', material)
+    const value = new DataView(digest).getUint32(0) % 1_000_000
+    return {
+        key,
+        safetyCode: String(value).padStart(6, '0')
+    }
 }
 
 export async function encryptJson(key, value, aad) {

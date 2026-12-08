@@ -59,7 +59,9 @@
                     <div class="room-meta-chips">
                         <span v-if="state.room.hasPassword" class="meta-chip"><AppIcon name="key" /> {{ t('密码保护') }}</span>
                         <span class="meta-chip warn"><AppIcon name="zap" /> {{ t('一次性会话') }}</span>
-                        <span class="meta-chip"><AppIcon name="users" /> 1 对 1</span>
+                        <span class="meta-chip" :class="{ warn: !state.verification.verified }">
+                            <AppIcon name="shield" /> {{ state.verification.verified ? t('安全码已验证') : t('未验证') }}
+                        </span>
                     </div>
                 </div>
 
@@ -82,19 +84,19 @@
                 <div class="panel quick-panel">
                     <div class="panel-head"><span>{{ t('快速发送') }}</span><span class="mono-label">DROP / PASTE</span></div>
                     <div class="quick">
-                        <button type="button" @click="openPicker('file')">
+                        <button type="button" :disabled="!state.verification.verified" @click="openPicker('file')">
                             <span class="quick-ico"><AppIcon name="file" /></span>
                             <span><strong>{{ t('文件') }}</strong><small>{{ t('多选 / 任意格式') }}</small></span>
                         </button>
-                        <button type="button" @click="openPicker('image')">
+                        <button type="button" :disabled="!state.verification.verified" @click="openPicker('image')">
                             <span class="quick-ico"><AppIcon name="image" /></span>
                             <span><strong>{{ t('图片') }}</strong><small>{{ t('粘贴 / 压缩') }}</small></span>
                         </button>
-                        <button type="button" @click="openPicker('folder')">
+                        <button type="button" :disabled="!state.verification.verified" @click="openPicker('folder')">
                             <span class="quick-ico"><AppIcon name="folder" /></span>
                             <span><strong>{{ t('文件夹') }}</strong><small>{{ t('递归发送') }}</small></span>
                         </button>
-                        <button type="button" @click="toggleScreen">
+                        <button type="button" :disabled="!state.verification.verified" @click="toggleScreen">
                             <span class="quick-ico"><AppIcon name="monitor" /></span>
                             <span><strong>{{ state.media.sharing ? t('停止共享') : t('共享屏幕') }}</strong><small>{{ t('含系统音频') }}</small></span>
                         </button>
@@ -120,7 +122,7 @@
                     </div>
                     <div class="chat-title">
                         <div class="chat-title-row">
-                            <strong>{{ state.peers.length ? t('加密通道已连接') : t('等待对端加入') }}</strong>
+                            <strong>{{ state.peers.length ? (state.verification.verified ? t('加密通道已连接') : t('等待安全码验证')) : t('等待对端加入') }}</strong>
                         </div>
                         <small><i class="dot"></i> {{ statusText }}</small>
                     </div>
@@ -129,13 +131,13 @@
                         <button class="icon-btn tip" type="button" :data-tip="t('搜索消息')" @click="state.ui.searchOpen = !state.ui.searchOpen">
                             <AppIcon name="search" />
                         </button>
-                        <button class="icon-btn tip" type="button" :class="{ 'tool-active': state.media.micOn }" :data-tip="t('麦克风')" @click="actions.toggleMic()">
+                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified" :class="{ 'tool-active': state.media.micOn }" :data-tip="t('麦克风')" @click="actions.toggleMic()">
                             <AppIcon :name="state.media.micOn ? 'mic' : 'mic-off'" />
                         </button>
-                        <button class="icon-btn tip" type="button" :class="{ 'tool-active': state.media.camOn }" :data-tip="t('摄像头')" @click="actions.toggleCam()">
+                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified" :class="{ 'tool-active': state.media.camOn }" :data-tip="t('摄像头')" @click="actions.toggleCam()">
                             <AppIcon :name="state.media.camOn ? 'camera' : 'camera-off'" />
                         </button>
-                        <button class="icon-btn tip" type="button" :class="{ 'tool-active': state.media.sharing }" :data-tip="t('屏幕共享')" @click="toggleScreen">
+                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified" :class="{ 'tool-active': state.media.sharing }" :data-tip="t('屏幕共享')" @click="toggleScreen">
                             <AppIcon name="monitor" />
                         </button>
                         <button v-if="state.media.active" class="icon-btn tip danger" type="button" :data-tip="t('结束通话')" @click="actions.hangupMedia()">
@@ -210,6 +212,14 @@
 
         <LogsPanel :open="state.ui.logsOpen" @close="state.ui.logsOpen = false" />
 
+        <SafetyVerify
+            :open="state.verification.open"
+            :code="state.verification.code"
+            :confirmed="state.verification.confirmed"
+            @confirm="actions.confirmSafetyCode"
+            @reject="actions.rejectSafetyCode"
+        />
+
         <ImageLightbox
             v-if="state.ui.lightbox !== null"
             :images="gallery"
@@ -231,6 +241,7 @@ import TransferQueue from './TransferQueue.vue'
 import LogsPanel from './LogsPanel.vue'
 import MediaStage from './MediaStage.vue'
 import ScreenShareStage from './ScreenShareStage.vue'
+import SafetyVerify from './SafetyVerify.vue'
 import ImageLightbox from './ImageLightbox.vue'
 import LangSwitch from './LangSwitch.vue'
 import { state, actions } from '../store'
@@ -258,6 +269,7 @@ const activeTransfers = computed(() => state.transfers.filter((item) => (
 )).length)
 const statusText = computed(() => {
     if (!state.peers.length) return t('等待对端加入 · 分享邀请链接')
+    if (state.verification.open) return t('等待安全码验证')
     if (connectedPeers.value.length) return t('{n} 个对端已连接 · 加密直连', { n: connectedPeers.value.length })
     return t('正在建立加密 P2P 通道…')
 })

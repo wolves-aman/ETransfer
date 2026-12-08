@@ -197,7 +197,21 @@ const english = {
     '搜索消息、文件名或对端…': 'Search messages, file names or peer…',
     '分享上方链接或二维码邀请对端，消息与文件都会加密直连。': 'Share the link or QR above. Messages and files stay encrypted and peer-to-peer.',
     '任一方离开即销毁，不可重复使用': 'Destroyed when either side leaves; cannot be reused.',
-    '端到端加密：文件不经过服务器，只在双方之间直连。': 'End-to-end encrypted: files go directly between the two peers, never through the server.'
+    '端到端加密：文件不经过服务器，只在双方之间直连。': 'End-to-end encrypted: files go directly between the two peers, never through the server.',
+    '验证安全码': 'Verify safety code',
+    '请通过语音、当面或其他可信渠道，与对方核对下面这组安全码。': 'Compare this safety code with the other person over voice, in person, or another trusted channel.',
+    '安全码一致才能确认双方之间没有中间人。': 'The codes must match to confirm there is no man-in-the-middle.',
+    '不一致，终止': 'Codes do not match',
+    '安全码一致': 'Codes match',
+    '等待对方确认…': 'Waiting for the peer…',
+    '未验证': 'Unverified',
+    '等待安全码验证': 'Waiting for safety code verification',
+    '加密通道已建立': 'Encrypted channel ready',
+    '请核对安全码': 'Compare the safety code',
+    '安全码已验证': 'Safety code verified',
+    '安全码不一致': 'Safety code mismatch',
+    '会话已终止': 'Session terminated',
+    '已终止会话': 'Session terminated'
 }
 
 function initialLocale() {

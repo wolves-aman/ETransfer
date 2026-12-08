@@ -32,6 +32,12 @@ export const state = reactive({
     messages: [],
     transfers: [],
     stats: { roomsCreated: null },
+    verification: {
+        open: false,
+        code: '',
+        confirmed: false,
+        verified: false
+    },
     media: {
         active: false,
         micOn: false,
@@ -238,10 +244,20 @@ function createPeer(info, initiator) {
             item.screenSharing = Boolean(stream)
             item.screenStreamId = stream ? (peer?.remoteScreenId || '') : ''
         },
-        onReady: () => {
-            toast.success(t('端到端加密已建立'), t('信令已切换到 WebRTC'))
-            if (media?.state.sharing) media.announceScreen(peerInfo?.id)
+        onReady: (code) => {
+            state.verification = { open: true, code, confirmed: false, verified: false }
+            toast.info(t('加密通道已建立'), t('请核对安全码'))
             detachSignaling()
+        },
+        onVerified: () => {
+            state.verification.open = false
+            state.verification.verified = true
+            toast.success(t('安全码已验证'))
+            if (media?.state.sharing) media.announceScreen(peerInfo?.id)
+        },
+        onVerificationFailed: () => {
+            toast.error(t('安全码不一致'), t('会话已终止'))
+            resetRoom()
         },
         onClosed: () => {
             if (!state.room) return
@@ -300,6 +316,7 @@ function attachRoom(response, options = {}) {
     state.messages = []
     state.peers.splice(0, state.peers.length)
     state.transfers.splice(0, state.transfers.length)
+    state.verification = { open: false, code: '', confirmed: false, verified: false }
     state.ui.inviteOpen = false
     state.ui.queueOpen = false
     state.ui.logsOpen = false
@@ -340,6 +357,7 @@ function resetRoom() {
     state.peers.splice(0, state.peers.length)
     state.messages.splice(0, state.messages.length)
     state.transfers.splice(0, state.transfers.length)
+    state.verification = { open: false, code: '', confirmed: false, verified: false }
     state.view = 'landing'
     state.ui.inviteOpen = false
     state.ui.queueOpen = false
@@ -403,7 +421,7 @@ function transferItem(meta) {
 }
 
 async function sendFileBatch(wrappers) {
-    if (!peer?.ready) {
+    if (!peer?.verified) {
         toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))
         return
     }
@@ -831,9 +849,24 @@ export const actions = {
         if (!wasDetached) toast.info(t('已离开通道'))
     },
 
+    confirmSafetyCode() {
+        if (!state.verification.open || state.verification.confirmed) return
+        state.verification.confirmed = true
+        peer?.confirmVerification()
+    },
+
+    rejectSafetyCode() {
+        toast.warn(t('已终止会话'), t('安全码不一致'))
+        resetRoom()
+    },
+
     async sendText(text) {
         const value = String(text || '').trim()
         if (!value || !state.room) return
+        if (!peer?.verified) {
+            toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))
+            return
+        }
         const message = addMessage({
             id: nanoid(10),
             type: 'text',
@@ -850,6 +883,10 @@ export const actions = {
 
     async sendImage(file) {
         if (!state.room || !file) return
+        if (!peer?.verified) {
+            toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))
+            return
+        }
         try {
             const compressed = await compressImage(file)
             if (compressed.dataUrl.length > 180_000) {
@@ -919,14 +956,17 @@ export const actions = {
     openGallery(index) { state.ui.lightbox = index },
 
     async toggleMic() {
+        if (!peer?.verified) return
         try { await media?.toggleMic() } catch (error) { toast.error(t('麦克风不可用'), error.message) }
     },
 
     async toggleCam() {
+        if (!peer?.verified) return
         try { await media?.toggleCam() } catch (error) { toast.error(t('摄像头不可用'), error.message) }
     },
 
     async shareScreen() {
+        if (!peer?.verified) return
         try {
             await media?.shareScreen()
             if (!peer?.ready) toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))

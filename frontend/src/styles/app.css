@@ -2217,3 +2217,45 @@ body {
         gap: 18px 26px;
     }
 }
+
+
+/* ---------- safety code verification ---------- */
+.safety-card {
+    width: min(420px, 100%);
+    text-align: center;
+}
+
+.safety-code {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    margin: 18px 0 12px;
+    padding: 18px 12px;
+    border: 1px solid rgba(84, 255, 168, .24);
+    border-radius: 14px;
+    background: rgba(84, 255, 168, .05);
+}
+
+.safety-code span {
+    font-family: var(--mono);
+    font-size: 30px;
+    letter-spacing: .18em;
+    color: var(--green);
+    text-shadow: 0 0 24px rgba(84, 255, 168, .35);
+}
+
+.safety-card .panel-note {
+    max-width: 300px;
+    margin: 0 auto 18px;
+}
+
+.safety-card .dialog-actions {
+    justify-content: center;
+}
+
+
+.quick button:disabled,
+.chat-actions .icon-btn:disabled {
+    opacity: .35;
+    cursor: not-allowed;
+}
