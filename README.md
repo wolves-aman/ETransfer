@@ -36,6 +36,7 @@
 - 安全码必须由双方通过可信渠道实际核对；如果用户直接点击“一致”，恶意信令服务器仍可完成中间人攻击
 - 音视频 / 屏幕共享没有额外应用层加密，只依赖 WebRTC DTLS
 - 当前不支持断线恢复；任意一方断开或离开后，需要重新建房、重新邀请
+- 为保持一次性会话边界，不提供跨断线的文件续传；仅支持同一会话内的暂停与继续
 - 应用层加密只保护传输，不保护已保存到磁盘的文件
 
 ## 架构
@@ -158,20 +159,31 @@ http://localhost:9090/?transport=sse
 
 ## TURN
 
-公网或严格 NAT 环境需要 TURN：
+公网或严格 NAT 环境需要 TURN。服务端配置 `TURN_URLS`、`TURN_SECRET` 后，`/api/ice` 会下发短期 HMAC 凭证，前端自动加载：
 
-```html
-<script>
-  window.WEBRTC_CONFIG = {
-    iceServers: [
-      { urls: 'stun:stun.example.com:3478' },
-      { urls: 'turn:turn.example.com:3478', username: 'user', credential: 'pass' }
-    ]
-  }
-</script>
+```bash
+TURN_URLS='turn:turn.example.com:3478?transport=udp' \
+TURN_SECRET='your-coturn-static-auth-secret' \
+go run .
 ```
 
-TURN 只转发加密后的 WebRTC 流量，看不到聊天/文件明文；但静态 TURN 凭证会暴露在前端，生产环境应使用短期凭证。
+TURN 只转发加密后的 WebRTC 流量，看不到聊天/文件明文。不要把静态 TURN 密码写进前端；示例 `docker-compose.yml` 使用 coturn 的 `static-auth-secret` 模式。
+
+## Docker
+
+```bash
+docker build -t etransfer .
+docker run --rm -p 9090:9090 -e ALLOWED_ORIGINS=http://localhost:9090 etransfer
+```
+
+需要 TURN 时使用 Compose，并显式提供 `TURN_SECRET`、`TURN_URLS`、`TURN_EXTERNAL_IP`：
+
+```bash
+TURN_SECRET=... TURN_URLS='turn:your-host:3478?transport=udp' \
+TURN_EXTERNAL_IP=203.0.113.10 docker compose up -d
+```
+
+`network_mode: host` 的 coturn 仅适用于 Linux；云主机需放行 3478/UDP 和 49160–49200/UDP。
 
 ## 目录
 

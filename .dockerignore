@@ -1,0 +1,12 @@
+.git
+.github
+frontend/node_modules
+frontend/dist
+node_modules
+data
+*.exe
+*.log
+ui-*.png
+ui2-*.png
+ui3-*.png
+ui4-*.png
