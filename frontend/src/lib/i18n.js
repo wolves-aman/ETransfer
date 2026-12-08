@@ -259,14 +259,25 @@ export function t(text, params = {}) {
     return String(value).replace(/\{(\w+)\}/g, (_, key) => params[key] ?? `{${key}}`)
 }
 
+const TITLES = {
+    zh: 'ETransfer · 1 对 1 端到端加密传输',
+    en: 'ETransfer · 1-to-1 end-to-end encrypted transfer'
+}
+
+function applyDocumentLocale() {
+    const lang = locale.value === 'zh' ? 'zh-CN' : 'en'
+    document.documentElement.lang = lang
+    document.title = TITLES[locale.value]
+}
+
 export function setLocale(next) {
     locale.value = next === 'en' ? 'en' : 'zh'
     localStorage.setItem(STORAGE_KEY, locale.value)
-    document.documentElement.lang = locale.value === 'zh' ? 'zh-CN' : 'en'
+    applyDocumentLocale()
 }
 
 export function toggleLocale() {
     setLocale(locale.value === 'zh' ? 'en' : 'zh')
 }
 
-document.documentElement.lang = locale.value === 'zh' ? 'zh-CN' : 'en'
+applyDocumentLocale()
