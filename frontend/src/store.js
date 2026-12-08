@@ -244,6 +244,7 @@ function createPeer(info, initiator) {
             if (!item) return
             item.screenStream = stream
             item.screenSharing = Boolean(stream)
+            item.screenStreamId = stream ? (peer?.remoteScreenId || '') : ''
         },
         onReady: () => {
             toast.success(t('端到端加密已建立'), t('信令已切换到 WebRTC'))
@@ -280,9 +281,17 @@ function detachSignaling() {
     detaching = false
 }
 
+function createSignaling() {
+    if (signaling) return signaling
+    signaling = runtime.signalTransport === 'sse'
+        ? new SseSignalingClient({ onEvent: handleSignalingEvent, onStatus: handleStatus })
+        : new SignalingClient({ url: runtime.wsUrl, onEvent: handleSignalingEvent, onStatus: handleStatus })
+    return signaling
+}
+
 async function ensureConnection() {
     if (signaling?.isOpen()) return
-    await signaling.connect()
+    await createSignaling().connect()
 }
 
 function attachRoom(response, options = {}) {
@@ -337,9 +346,7 @@ function resetRoom() {
     signalingDetached = false
     detaching = false
     try { signaling?.close() } catch { /* ignore */ }
-    signaling = null
     media?.hangup()
-    media = null
     clearSessionData()
     state.connection = 'idle'
     state.room = null
@@ -355,8 +362,8 @@ function resetRoom() {
     state.ui.searchOpen = false
     state.ui.search = ''
     state.ui.lightbox = null
-    state.initialCode = codeFromHash()
     window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`)
+    state.initialCode = ''
 }
 
 function frameChunk(header, data) {
@@ -784,9 +791,7 @@ export const actions = {
         })
         state.media = media.state
 
-        signaling = runtime.signalTransport === 'sse'
-            ? new SseSignalingClient({ onEvent: handleSignalingEvent, onStatus: handleStatus })
-            : new SignalingClient({ url: runtime.wsUrl, onEvent: handleSignalingEvent, onStatus: handleStatus })
+        createSignaling()
 
         setInterval(() => { state.now = Date.now() }, 1000)
         window.addEventListener('beforeunload', (event) => {

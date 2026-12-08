@@ -53,7 +53,7 @@
                         </div>
                     </div>
                     <div class="meta-grid">
-                        <div><span>PROTOCOL</span><strong>WebRTC Mesh</strong></div>
+                        <div><span>PROTOCOL</span><strong>WebRTC 1:1</strong></div>
                         <div><span>ENCRYPTION</span><strong>DTLS 1.2</strong></div>
                     </div>
                     <div class="room-meta-chips">
@@ -100,28 +100,6 @@
                             <span><strong>{{ state.media.sharing ? t('停止共享') : t('共享屏幕') }}</strong><small>{{ t('含系统音频') }}</small></span>
                         </button>
                     </div>
-                </div>
-
-                <div class="panel members-panel">
-                    <div class="panel-head">
-                        <span>{{ t('对端') }}</span>
-                        <button
-                            v-if="state.self.isHost"
-                            class="mini-btn"
-                            type="button"
-                            :aria-label="t('关闭房间')"
-                            :title="t('关闭房间')"
-                            @click="actions.closeRoom()"
-                        >
-                            <AppIcon name="x" />
-                        </button>
-                    </div>
-                    <MembersPanel
-                        :peers="state.peers"
-                        :self-name="state.self.name"
-                        :self-is-host="state.self.isHost"
-                        @kick="actions.kickPeer"
-                    />
                 </div>
 
                 <div class="secure-note">

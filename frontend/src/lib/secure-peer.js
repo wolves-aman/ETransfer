@@ -35,6 +35,7 @@ export class SecurePeer {
         onFileData,
         onPeer,
         onStream,
+        onScreenStream,
         onReady,
         onClosed,
         onError
@@ -48,6 +49,7 @@ export class SecurePeer {
         this.onFileData = onFileData
         this.onPeer = onPeer
         this.onStream = onStream
+        this.onScreenStream = onScreenStream
         this.onReady = onReady
         this.onClosed = onClosed
         this.onError = onError
@@ -62,6 +64,7 @@ export class SecurePeer {
         this.remoteStream = new MediaStream()
         this.remoteScreenId = ''
         this.remoteScreenStream = null
+        this.remoteStreams = new Map()
         this.ready = false
         this.detached = false
         this.closing = false
@@ -126,6 +129,7 @@ export class SecurePeer {
         pc.ondatachannel = (event) => this.attachChannel(event.channel)
         pc.ontrack = (event) => {
             const inbound = event.streams?.[0] || new MediaStream([event.track])
+            this.remoteStreams.set(inbound.id, inbound)
             if (this.remoteScreenId && inbound.id === this.remoteScreenId) {
                 this.remoteScreenStream = inbound
                 this.onScreenStream?.(inbound)
@@ -425,6 +429,16 @@ export class SecurePeer {
 
     setScreenStreamId(streamId) {
         this.remoteScreenId = streamId || ''
+        const stream = this.remoteStreams.get(this.remoteScreenId)
+        if (!stream) return
+        for (const track of stream.getTracks()) {
+            if (this.remoteStream.getTracks().includes(track)) {
+                this.remoteStream.removeTrack(track)
+            }
+        }
+        this.remoteScreenStream = stream
+        this.onScreenStream?.(stream)
+        this.emitPeer()
     }
 
     clearScreenStream() {
