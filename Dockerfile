@@ -8,6 +8,8 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM golang:1.26 AS build
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOPROXY=${GOPROXY}
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
