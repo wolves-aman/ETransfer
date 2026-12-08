@@ -25,6 +25,8 @@
 - 每条消息 / 每个文件分块使用独立随机 96-bit IV；文件分块的 AAD 包含 `batchId/fileId/index`
 - 房间结束立即丢弃会话密钥
 - 媒体本身只使用 WebRTC DTLS
+- 文件路径在发送端和接收端双重校验，拒绝绝对路径、`..`、控制字符、系统保留名和重复目标；目录接收遇到同名文件时先确认是否覆盖
+- 每个接收文件按 SHA-256 校验通过后才标记完成；校验失败不会下载内存回退文件
 - HTTP 响应带 CSP、HSTS、COOP/CORP、Referrer-Policy、Permissions-Policy；WebSocket 校验 Origin 并按 IP 限流
 - 本地聊天 / 图片不落盘；已由用户保存到磁盘的文件按用户选择保留
 - 升级时清理旧版本的 IndexedDB / OPFS 数据

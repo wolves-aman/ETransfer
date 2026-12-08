@@ -55,7 +55,10 @@
                             <div class="file-status">
                                 <span>{{ formatBytes(message.file.received) }} / {{ formatBytes(message.file.size) }}</span>
                                 <span v-if="message.file.error" class="canceled">{{ message.file.error }}</span>
-                                <span v-else-if="message.file.complete">{{ mine ? t('已完成') : t('已保存') }}</span>
+                                <span v-else-if="message.file.complete && mine">{{ t('已完成') }}</span>
+                                <span v-else-if="message.file.complete && message.file.verified">{{ t('已校验') }}</span>
+                                <span v-else-if="message.file.complete">{{ t('已保存') }}</span>
+                                <span v-else-if="message.file.received >= message.file.size">{{ t('校验中') }}</span>
                                 <span v-else>{{ t('接收中') }}</span>
                             </div>
                         </div>

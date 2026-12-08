@@ -211,7 +211,18 @@ const english = {
     '安全码已验证': 'Safety code verified',
     '安全码不一致': 'Safety code mismatch',
     '会话已终止': 'Session terminated',
-    '已终止会话': 'Session terminated'
+    '已终止会话': 'Session terminated',
+    '已校验': 'Verified',
+    '校验中': 'Verifying',
+    '文件校验通过': 'File integrity verified',
+    '文件校验失败': 'File integrity check failed',
+    '目标目录存在同名文件': 'Files already exist in the target folder',
+    '继续会覆盖 {n} 个已有文件。是否覆盖？': 'Continuing will overwrite {n} existing file(s). Overwrite?',
+    '覆盖': 'Overwrite',
+    '取消接收': 'Cancel receiving',
+    '文件路径不合法': 'Invalid file path',
+    '无法发送文件': 'Could not send files',
+    '无法发送文件校验值': 'Could not send the file checksum'
 }
 
 function initialLocale() {

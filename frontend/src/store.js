@@ -9,6 +9,8 @@ import { toast, confirmDialog } from './lib/feedback'
 import { log } from './lib/logger'
 import { compressImage, downloadBlob } from './lib/files'
 import { groupCode } from './lib/format'
+import { assertUniquePaths, sanitizeRelativePath } from './lib/paths'
+import { Sha256 } from './lib/sha256'
 import { t } from './lib/i18n'
 import { fromBase64, toBase64 } from './lib/crypto'
 
@@ -392,13 +394,22 @@ async function sendChannel(channel, buffer) {
     channel.send(buffer)
 }
 
-async function getDirectoryFileHandle(root, path, name) {
+async function getDirectoryFileHandle(root, path, name, { createFile = true } = {}) {
     const parts = String(path || name).split('/').filter(Boolean)
     let directory = root
     for (const part of parts.slice(0, -1)) {
         directory = await directory.getDirectoryHandle(part, { create: true })
     }
-    return directory.getFileHandle(parts[parts.length - 1] || name, { create: true })
+    const base = parts[parts.length - 1] || name
+    try {
+        const handle = await directory.getFileHandle(base)
+        return { handle, existed: true }
+    } catch (error) {
+        if (error?.name !== 'NotFoundError') throw error
+        if (!createFile) return { handle: null, existed: false }
+        const handle = await directory.getFileHandle(base, { create: true })
+        return { handle, existed: false }
+    }
 }
 
 function transferItem(meta) {
@@ -426,14 +437,26 @@ async function sendFileBatch(wrappers) {
         return
     }
     const batchId = nanoid(12)
-    const files = wrappers.map((wrapper) => ({
-        id: nanoid(12),
-        file: wrapper.file,
-        name: wrapper.file.name,
-        path: wrapper.path || wrapper.file.name,
-        size: wrapper.file.size,
-        mime: wrapper.file.type || 'application/octet-stream'
-    }))
+    let files
+    try {
+        files = wrappers.map((wrapper) => {
+            const name = wrapper.file.name
+            const path = sanitizeRelativePath(wrapper.path || name, name)
+            return {
+                id: nanoid(12),
+                file: wrapper.file,
+                name,
+                path,
+                size: wrapper.file.size,
+                mime: wrapper.file.type || 'application/octet-stream'
+            }
+        })
+        assertUniquePaths(files)
+    } catch (error) {
+        toast.error(t('无法发送文件'), t('文件路径不合法'))
+        log.warn('file', '拒绝不安全文件路径', { error: error.message })
+        return
+    }
     const items = files.map((entry) => transferItem(entry))
     const accepted = await new Promise((resolve) => {
         const timer = setTimeout(() => {
@@ -470,6 +493,7 @@ async function sendFileBatch(wrappers) {
             if (item.status === 'canceled') break
             item.status = 'active'
             item.startedAt = Date.now()
+            const hasher = new Sha256()
             let offset = 0
             let index = 0
             if (entry.size === 0) {
@@ -486,6 +510,8 @@ async function sendFileBatch(wrappers) {
                 if (item.status === 'canceled') break
                 const chunk = await entry.file.slice(offset, offset + runtime.chunkSize).arrayBuffer()
                 const last = offset + chunk.byteLength >= entry.size
+                const bytes = new Uint8Array(chunk)
+                hasher.update(bytes)
                 const aad = `file|${batchId}|${entry.id}|${index}`
                 const encrypted = await peer.encryptFileChunk(new Uint8Array(chunk), aad)
                 const frame = frameChunk({
@@ -502,6 +528,13 @@ async function sendFileBatch(wrappers) {
                 index += 1
             }
             if (item.status !== 'canceled') {
+                const sent = await peer.sendChat({
+                    kind: 'file-digest',
+                    batchId,
+                    fileId: entry.id,
+                    hash: hasher.hex()
+                })
+                if (!sent) throw new Error(t('无法发送文件校验值'))
                 item.status = 'done'
                 item.progress = 100
                 item.sentBytes = entry.size
@@ -541,7 +574,19 @@ async function sendFileBatch(wrappers) {
 
 async function receiveFileOffer(payload) {
     if (!peer?.ready || incomingBatch) return
-    const files = Array.isArray(payload.files) ? payload.files : []
+    let files
+    try {
+        files = (Array.isArray(payload.files) ? payload.files : []).map((file) => {
+            const path = sanitizeRelativePath(file.path || file.name, file.name)
+            return { ...file, path, name: path.split('/').pop() }
+        })
+        assertUniquePaths(files)
+    } catch (error) {
+        toast.error(t('文件接收失败'), t('文件路径不合法'))
+        log.warn('file', '拒绝不安全文件路径', { error: error.message })
+        await peer.sendChat({ kind: 'file-reject', batchId: payload.batchId })
+        return
+    }
     if (!files.length) return
     const names = files.slice(0, 4).map((file) => file.name).join('、')
     const ok = await confirmDialog({
@@ -566,17 +611,46 @@ async function receiveFileOffer(payload) {
                 return
             }
             directory = await window.showDirectoryPicker({ mode: 'readwrite' })
+            const conflicts = []
             for (const file of files) {
-                const handle = await getDirectoryFileHandle(directory, file.path, file.name)
-                entries.push({ meta: file, handle, fallback: null, received: 0, chunks: [] })
+                const result = await getDirectoryFileHandle(directory, file.path, file.name, { createFile: false })
+                if (result.existed) conflicts.push(file.path)
+                entries.push({
+                    meta: file,
+                    handle: result.handle,
+                    needCreate: !result.handle,
+                    removeOnFailure: false,
+                    fallback: null,
+                    received: 0
+                })
+            }
+            if (conflicts.length) {
+                const overwrite = await confirmDialog({
+                    title: t('目标目录存在同名文件'),
+                    message: t('继续会覆盖 {n} 个已有文件。是否覆盖？', { n: conflicts.length }),
+                    confirmText: t('覆盖'),
+                    cancelText: t('取消接收'),
+                    tone: 'warn'
+                })
+                if (!overwrite) {
+                    await peer.sendChat({ kind: 'file-reject', batchId: payload.batchId })
+                    return
+                }
+            }
+            for (const entry of entries) {
+                if (!entry.needCreate) continue
+                const result = await getDirectoryFileHandle(directory, entry.meta.path, entry.meta.name)
+                entry.handle = result.handle
+                entry.needCreate = false
+                entry.removeOnFailure = true
             }
         } else {
             for (const file of files) {
                 if (window.showSaveFilePicker) {
                     const handle = await window.showSaveFilePicker({ suggestedName: file.name })
-                    entries.push({ meta: file, handle, fallback: null, received: 0, chunks: [] })
+                    entries.push({ meta: file, handle, fallback: null, received: 0 })
                 } else {
-                    entries.push({ meta: file, handle: null, fallback: [], received: 0, chunks: [] })
+                    entries.push({ meta: file, handle: null, fallback: [], received: 0 })
                 }
             }
         }
@@ -587,6 +661,7 @@ async function receiveFileOffer(payload) {
 
     incomingBatch = { batchId: payload.batchId, entries }
     for (const entry of entries) {
+        entry.hasher = new Sha256()
         const message = addMessage({
             id: entry.meta.id,
             type: 'file',
@@ -601,6 +676,7 @@ async function receiveFileOffer(payload) {
                 mime: entry.meta.mime,
                 received: 0,
                 complete: false,
+                verified: false,
                 canceled: false,
                 error: '',
                 path: entry.meta.path
@@ -609,6 +685,51 @@ async function receiveFileOffer(payload) {
         entry.message = message
     }
     await peer.sendChat({ kind: 'file-accept', batchId: payload.batchId })
+}
+
+async function failIncomingBatch(reason) {
+    if (!incomingBatch) return
+    for (const entry of incomingBatch.entries) {
+        if (entry.message?.file?.complete || entry.finalized) continue
+        if (entry.writer) {
+            await entry.writer.abort?.().catch(() => {})
+            entry.writer = null
+        }
+        if (entry.message?.file) {
+            entry.message.file.error = reason
+            entry.message.file.canceled = true
+        }
+        if (entry.removeOnFailure && entry.handle?.remove) {
+            try { await entry.handle.remove() } catch { /* best effort */ }
+        }
+    }
+    await peer?.sendChat({ kind: 'file-cancel', batchId: incomingBatch.batchId, reason })
+    persistMessages()
+    incomingBatch = null
+}
+
+function finalizeFileEntry(entry) {
+    if (!entry.finished || !entry.expectedHash || entry.finalized || !incomingBatch) return
+    const actual = entry.hasher.hex()
+    if (actual !== entry.expectedHash) {
+        failIncomingBatch(t('文件校验失败'))
+        return
+    }
+    entry.finalized = true
+    if (entry.message?.file) {
+        entry.message.file.complete = true
+        entry.message.file.verified = true
+        entry.message.file.received = entry.meta.size
+    }
+    if (!entry.handle) {
+        downloadBlob(new Blob(entry.fallback, { type: entry.meta.mime }), entry.meta.name)
+    }
+    persistMessages()
+    toast.success(t('文件校验通过'), entry.meta.name)
+    if (incomingBatch.entries.every((item) => item.finalized)) {
+        peer?.sendChat({ kind: 'file-complete', batchId: incomingBatch.batchId })
+        incomingBatch = null
+    }
 }
 
 async function handleFileData(buffer) {
@@ -624,6 +745,7 @@ async function handleFileData(buffer) {
             data,
             `file|${header.batchId}|${header.fileId}|${header.index}`
         )
+        entry.hasher.update(plaintext)
         if (entry.handle) {
             if (!entry.writer) entry.writer = await entry.handle.createWritable()
             await entry.writer.write(plaintext)
@@ -633,25 +755,17 @@ async function handleFileData(buffer) {
         entry.received += plaintext.byteLength
         if (entry.message?.file) {
             entry.message.file.received = entry.received
-            entry.message.file.complete = Boolean(header.last)
         }
         if (header.last) {
             if (entry.writer) {
                 await entry.writer.close()
                 entry.writer = null
-            } else {
-                downloadBlob(new Blob(entry.fallback, { type: entry.meta.mime }), entry.meta.name)
             }
+            entry.finished = true
             if (entry.message?.file) {
-                entry.message.file.complete = true
                 entry.message.file.received = entry.meta.size
             }
-            persistMessages()
-            toast.success(t('文件接收完成'), entry.meta.name)
-            if (incomingBatch.entries.every((item) => item.message?.file?.complete)) {
-                await peer.sendChat({ kind: 'file-complete', batchId: header.batchId })
-                incomingBatch = null
-            }
+            finalizeFileEntry(entry)
         }
     } catch (error) {
         if (entry.message?.file) {
@@ -726,6 +840,18 @@ async function handleChat(payload) {
         case 'file-reject':
             pendingOffer?.resolve(false)
             break
+        case 'file-digest': {
+            const entry = incomingBatch?.entries.find((item) => item.meta.id === payload.fileId)
+            if (!entry) break
+            const hash = String(payload.hash || '').toLowerCase()
+            if (!/^[a-f0-9]{64}$/.test(hash)) {
+                failIncomingBatch(t('文件校验失败'))
+                break
+            }
+            entry.expectedHash = hash
+            finalizeFileEntry(entry)
+            break
+        }
         case 'file-cancel':
             if (outgoingBatch) {
                 for (const item of outgoingBatch.items) {
