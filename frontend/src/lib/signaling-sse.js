@@ -296,14 +296,6 @@ export class SseSignalingClient {
         this.send({ action: 'LEAVE_ROOM' })
     }
 
-    kick(peerId) {
-        return this.request('KICK', { peer_id: peerId })
-    }
-
-    closeRoom() {
-        return this.request('CLOSE_ROOM')
-    }
-
     signal(target, type, payload) {
         return this.send({ action: 'TRANSFER', target, type, ...payload })
     }

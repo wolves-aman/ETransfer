@@ -143,9 +143,9 @@ http://localhost:9090/?transport=sse
 
 ## PWA
 
-- `frontend/public/manifest.webmanifest` 声明安装信息与 Share Target
-- `frontend/public/sw.js` 缓存应用壳，并处理 `POST /share-target`
-- 仅生产构建注册 Service Worker
+- `frontend/public/manifest.webmanifest` 声明安装信息与快捷入口
+- `frontend/public/sw.js` 仅缓存应用壳和静态资源
+- 不再注册 Share Target，避免产生无法消费的本地分享数据
 
 ## TURN
 
@@ -171,7 +171,6 @@ frontend/                Vue 3 前端
 internal/                Go 业务包
 main.go                  单二进制入口
 assets_*.go              内嵌 / 开发模式静态资源
-docs/screenshots/        README 截图
 ```
 
 ## 测试

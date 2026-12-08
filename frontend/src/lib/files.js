@@ -55,17 +55,8 @@ export async function collectFiles(dataTransfer) {
     return output
 }
 
-export function readAsDataURL(file) {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(reader.result)
-        reader.onerror = reject
-        reader.readAsDataURL(file)
-    })
-}
-
 /**
- * 压缩图片到适合 DataChannel/IndexedDB 的大小。
+ * 压缩图片到适合 DataChannel 的大小。
  *
  * @param {File} file
  * @param {{ maxSize?: number, quality?: number }} [options]
@@ -107,20 +98,4 @@ export function downloadBlob(blob, name) {
     anchor.remove()
     // 大文件下载可能持续很久，不能立即回收 object URL
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
-}
-
-export function extensionOf(name = '') {
-    const match = String(name).match(/\.([a-z0-9]+)$/i)
-    return (match?.[1] || '').toLowerCase()
-}
-
-export function fileKind(file) {
-    const ext = extensionOf(file.name)
-    if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) return 'archive'
-    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return 'image'
-    if (['mp4', 'mov', 'mkv', 'webm'].includes(ext)) return 'video'
-    if (['mp3', 'wav', 'flac', 'aac'].includes(ext)) return 'audio'
-    if (['pdf'].includes(ext)) return 'pdf'
-    if (['js', 'ts', 'json', 'css', 'html', 'md', 'py', 'go', 'rs'].includes(ext)) return 'code'
-    return 'file'
 }

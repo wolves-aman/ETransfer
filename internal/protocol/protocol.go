@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -73,40 +72,6 @@ func NormalizeName(value string) string {
 		runes = runes[:24]
 	}
 	return string(runes)
-}
-
-func NormalizeExpiry(value, fallback, max int) int {
-	if value < 0 {
-		return fallback
-	}
-	if value == 0 {
-		return 0
-	}
-	if value > max {
-		return max
-	}
-	return value
-}
-
-func ExpiryTime(minutes int) int64 {
-	if minutes <= 0 {
-		return 0
-	}
-	return time.Now().Add(time.Duration(minutes) * time.Minute).UnixMilli()
-}
-
-func IntField(message map[string]any, key string) int {
-	switch value := message[key].(type) {
-	case float64:
-		return int(value)
-	case int:
-		return value
-	case string:
-		parsed, _ := strconv.Atoi(value)
-		return parsed
-	default:
-		return 0
-	}
 }
 
 func StringField(message map[string]any, key string) string {

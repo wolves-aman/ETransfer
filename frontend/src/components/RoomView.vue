@@ -58,9 +58,8 @@
                     </div>
                     <div class="room-meta-chips">
                         <span v-if="state.room.hasPassword" class="meta-chip"><AppIcon name="key" /> {{ t('密码保护') }}</span>
-                        <span v-if="state.room.oneTime" class="meta-chip warn"><AppIcon name="zap" /> {{ t('一次性') }}</span>
-                        <span class="meta-chip"><AppIcon name="clock" /> {{ expiresText }}</span>
-                        <span class="meta-chip"><AppIcon name="users" /> {{ t('{n} 人上限', { n: state.room.maxUsers }) }}</span>
+                        <span class="meta-chip warn"><AppIcon name="zap" /> {{ t('一次性会话') }}</span>
+                        <span class="meta-chip"><AppIcon name="users" /> 1 对 1</span>
                     </div>
                 </div>
 
@@ -104,7 +103,7 @@
 
                 <div class="secure-note">
                     <AppIcon name="shield" />
-                    <p><strong>{{ t('端到端加密') }}</strong>{{ t('文件只在本房间成员之间直连，服务器只转发信令。') }}</p>
+                    <p><strong>{{ t('端到端加密') }}</strong>{{ t('文件只在双方之间直连，服务器只转发信令。') }}</p>
                 </div>
             </aside>
 
@@ -121,8 +120,7 @@
                     </div>
                     <div class="chat-title">
                         <div class="chat-title-row">
-                            <strong>{{ state.peers.length ? t('{n} 人加密通道', { n: state.peers.length + 1 }) : t('等待成员加入') }}</strong>
-                            <span class="meta-chip" v-if="state.room.oneTime">ONE-TIME</span>
+                            <strong>{{ state.peers.length ? t('加密通道已连接') : t('等待对端加入') }}</strong>
                         </div>
                         <small><i class="dot"></i> {{ statusText }}</small>
                     </div>
@@ -148,7 +146,7 @@
 
                 <div v-if="state.ui.searchOpen" class="search-strip">
                     <AppIcon name="search" />
-                    <input v-model="state.ui.search" :placeholder="t('搜索消息、文件名或成员…')" autofocus>
+                    <input v-model="state.ui.search" :placeholder="t('搜索消息、文件名或对端…')" autofocus>
                     <button v-if="state.ui.search" type="button" :aria-label="t('清空')" @click="state.ui.search = ''">
                         <AppIcon name="x" />
                     </button>
@@ -159,7 +157,7 @@
                         <BrandMark class="portal-mark" />
                         <strong>{{ state.ui.search ? t('没有匹配的消息') : t('通道已就绪') }}</strong>
                         <small v-if="state.ui.search">{{ t('换个关键词，或清空搜索。') }}</small>
-                        <small v-else>{{ t('分享上方链接或二维码邀请成员，消息与文件都会加密直连。') }}</small>
+                        <small v-else>{{ t('分享上方链接或二维码邀请对端，消息与文件都会加密直连。') }}</small>
                     </div>
 
                     <ChatMessage
@@ -258,7 +256,6 @@ const canSend = computed(() => connectedPeers.value.length > 0)
 const activeTransfers = computed(() => state.transfers.filter((item) => (
     ['queued', 'active', 'paused'].includes(item.status)
 )).length)
-const expiresText = computed(() => t('会话中'))
 const statusText = computed(() => {
     if (!state.peers.length) return t('等待对端加入 · 分享邀请链接')
     if (connectedPeers.value.length) return t('{n} 个对端已连接 · 加密直连', { n: connectedPeers.value.length })
@@ -366,15 +363,13 @@ function openImage(message) {
 }
 
 async function leaveRoom() {
-    if (state.self.isHost && state.peers.length) {
-        const ok = await confirmDialog({
-            title: t('离开房间'),
-            message: t('你是房主，离开后房主会自动转移给下一位成员。确定离开？'),
-            confirmText: t('离开'),
-            tone: 'warn'
-        })
-        if (!ok) return
-    }
+    const ok = await confirmDialog({
+        title: t('离开会话'),
+        message: t('离开后双方会话都会结束，未完成的传输会被取消。确定离开？'),
+        confirmText: t('离开'),
+        tone: 'warn'
+    })
+    if (!ok) return
     actions.leaveRoom()
     log.info('room', '用户主动离开')
 }

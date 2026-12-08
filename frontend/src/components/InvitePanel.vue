@@ -5,7 +5,7 @@
                 <div class="dialog-card invite-card">
                     <div class="invite-head">
                         <AppIcon name="qr" />
-                        <strong>{{ t('邀请成员') }}</strong>
+                        <strong>{{ t('邀请对端') }}</strong>
                         <button class="drawer-close" style="margin-left: auto" type="button" @click="$emit('close')">
                             <AppIcon name="x" />
                         </button>
@@ -18,7 +18,7 @@
 
                         <div class="code-display">{{ groupedCode }}</div>
                         <p class="panel-note" style="text-align: center">
-                            {{ t('扫码或打开链接加入，链接只在房间有效期内可用。') }}
+                            {{ t('扫码或打开链接加入，链接在会话期间有效。') }}
                         </p>
 
                         <div class="copy-link-box">
@@ -36,8 +36,8 @@
                         <div class="invite-note">
                             <AppIcon name="shield" />
                             <span>
-                                {{ room.oneTime ? t('一次性房间：成员离开后立即销毁。') : t('端到端加密：文件不经过服务器，只在本房间成员之间直连。') }}
-                                <template v-if="room.expiresAt"> {{ t('有效期剩余 {time}。', { time: expiresText }) }}</template>
+                                {{ t('一次性会话：任一方离开后立即销毁。') }}
+                                {{ t('端到端加密：文件不经过服务器，只在双方之间直连。') }}
                             </span>
                         </div>
                     </div>
@@ -52,9 +52,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import QRCode from 'qrcode'
 import AppIcon from './AppIcon.vue'
 import { copyText } from '../lib/clipboard'
-import { formatCountdown, groupCode } from '../lib/format'
+import { groupCode } from '../lib/format'
 import { t } from '../lib/i18n'
-import { state } from '../store'
 
 const props = defineProps({
     room: { type: Object, required: true },
@@ -66,11 +65,6 @@ defineEmits(['close'])
 const qrData = ref('')
 const copied = reactive({ link: false, password: false })
 const groupedCode = computed(() => groupCode(props.room.id))
-const expiresText = computed(() => {
-    if (!props.room.expiresAt) return t('永久')
-    if (props.room.expiresAt <= state.now) return t('已过期')
-    return formatCountdown(props.room.expiresAt - state.now)
-})
 
 async function renderQr() {
     try {

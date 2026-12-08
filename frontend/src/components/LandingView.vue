@@ -154,7 +154,7 @@
 
                                 <div class="switch-row">
                                     <div>
-                                        <strong>{{ t('一次性房间') }}</strong>
+                                        <strong>{{ t('一次性会话') }}</strong>
                                         <small>{{ t('当前版本固定为一次性会话；任一方离开即结束') }}</small>
                                     </div>
                                     <span class="meta-chip">ALWAYS</span>
@@ -210,10 +210,7 @@ const form = reactive({
     name: state.name || '',
     code: state.initialCode || '',
     password: '',
-    usePassword: false,
-    expiresIn: 180,
-    oneTime: false,
-    maxUsers: 4
+    usePassword: false
 })
 
 const connectionLabel = computed(() => {
@@ -276,9 +273,6 @@ async function submit() {
             await actions.createRoom({
                 code,
                 password: form.usePassword ? form.password : '',
-                expiresIn: form.expiresIn,
-                oneTime: form.oneTime,
-                maxUsers: form.oneTime ? 2 : form.maxUsers,
                 name: form.name
             })
         } else {

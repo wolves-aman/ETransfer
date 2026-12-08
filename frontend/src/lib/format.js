@@ -30,27 +30,6 @@ export function formatTime(timestamp) {
     })
 }
 
-export function formatDateTime(timestamp) {
-    const date = new Date(Number(timestamp) || Date.now())
-    return date.toLocaleString('zh-CN', {
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
-    })
-}
-
-export function formatCountdown(milliseconds) {
-    if (!milliseconds || milliseconds <= 0) return '永久'
-    const total = Math.floor(milliseconds / 1000)
-    const hours = Math.floor(total / 3600)
-    const minutes = Math.floor((total % 3600) / 60)
-    if (hours > 0) return `${hours}h ${minutes}m`
-    if (minutes > 0) return `${minutes}m`
-    return `${total}s`
-}
-
 export function groupCode(code = '') {
     return String(code).toUpperCase().replace(/[^A-Z0-9_-]/g, '')
 }
@@ -68,9 +47,4 @@ export function initials(name = '') {
 export function percent(done, total) {
     if (!total) return 0
     return Math.min(100, Math.max(0, Math.round((done / total) * 100)))
-}
-
-export function truncate(value, max = 42) {
-    const text = String(value || '')
-    return text.length > max ? `${text.slice(0, max)}…` : text
 }

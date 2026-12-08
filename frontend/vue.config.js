@@ -1,12 +1,9 @@
 const { defineConfig } = require('@vue/cli-service')
 module.exports = defineConfig({
-  configureWebpack: { cache: false },
   transpileDependencies: true,
   productionSourceMap: false,
   lintOnSave:false,
   chainWebpack(config) {
-    config.module.rule('vue').uses.delete('cache-loader')
-    config.module.rule('js').uses.delete('cache-loader')
     config.when(process.env.NODE_ENV !== "development", config => {
       config.optimization.minimizer('terser').tap((args) => {
         // 注释console.*

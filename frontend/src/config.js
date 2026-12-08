@@ -29,15 +29,7 @@ export const runtime = {
         { urls: 'stun:stun1.l.google.com:19302' }
     ],
     chunkSize: 64 * 1024,
-    highWaterMark: 1024 * 1024,
-    lowWaterMark: 256 * 1024,
-    // 接收端写入 OPFS 的确认窗口：发送端未确认字节超过该值时等待
-    receiveWindow: 8 * 1024 * 1024,
-    // 没有 OPFS 时退回内存聚合，超过该大小的文件直接拒绝
-    maxMemoryReceiveBytes: 128 * 1024 * 1024,
-    opfsCleanupMaxAge: 7 * 24 * 60 * 60 * 1000,
-    maxMeshPeers: 8,
-    version: '0.2.0'
+    highWaterMark: 1024 * 1024
 }
 
 export function apiUrl(path) {

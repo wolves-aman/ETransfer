@@ -35,7 +35,6 @@ func run(cfg config.Config, logger *logging.Logger) error {
 	}
 
 	server := signaling.New(cfg, logger)
-	go server.SweepLoop()
 
 	fiberApp := app.New(cfg, server, static, logger)
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)

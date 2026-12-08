@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type Config struct {
@@ -14,13 +13,8 @@ type Config struct {
 	Transport       string
 	StaticDir       string
 	AllowedOrigins  []string
-	MaxUsers        int
 	MaxRoomIDLength int
-	DefaultExpiry   int
-	MaxExpiry       int
 	MaxPayload      int
-	Heartbeat       time.Duration
-	Sweep           time.Duration
 	LogLevel        string
 	StatsFile       string
 	ProxyHeader     string
@@ -33,15 +27,10 @@ func Load() Config {
 		Transport:       strings.ToLower(env("SIGNAL_TRANSPORT", "both")),
 		StaticDir:       env("STATIC_DIR", "frontend/dist"),
 		AllowedOrigins:  splitList(os.Getenv("ALLOWED_ORIGINS")),
-		MaxUsers:        envInt("MAX_USERS", 8),
 		MaxRoomIDLength: envInt("MAX_ROOM_ID_LENGTH", 12),
-		DefaultExpiry:   envInt("DEFAULT_EXPIRY_MINUTES", 180),
-		MaxExpiry:       envInt("MAX_EXPIRY_MINUTES", 1440),
 		MaxPayload:      envInt("MAX_PAYLOAD", 65536),
-		Heartbeat:       time.Duration(envInt("HEARTBEAT_INTERVAL", 30000)) * time.Millisecond,
-		Sweep:           time.Duration(envInt("SWEEP_INTERVAL", 30000)) * time.Millisecond,
 		LogLevel:        strings.ToLower(env("LOG_LEVEL", "info")),
-		StatsFile:       env("STATS_FILE", "stats.json"),
+		StatsFile:       env("STATS_FILE", "data/stats.json"),
 		ProxyHeader:     env("PROXY_HEADER", "X-Forwarded-For"),
 	}
 	if cfg.Transport != "ws" && cfg.Transport != "sse" {

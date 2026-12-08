@@ -7,7 +7,7 @@ import { SecurePeer } from './lib/secure-peer'
 import { MediaController } from './lib/media'
 import { toast, confirmDialog } from './lib/feedback'
 import { log } from './lib/logger'
-import { compressImage } from './lib/files'
+import { compressImage, downloadBlob } from './lib/files'
 import { groupCode } from './lib/format'
 import { t } from './lib/i18n'
 import { fromBase64, toBase64 } from './lib/crypto'
@@ -27,7 +27,7 @@ export const state = reactive({
     name: localStorage.getItem(NAME_KEY) || '',
     initialCode: codeFromHash(),
     room: null,
-    self: { id: '', name: '', isHost: false },
+    self: { id: '', name: '' },
     peers: [],
     messages: [],
     transfers: [],
@@ -45,13 +45,10 @@ export const state = reactive({
         inviteOpen: false,
         queueOpen: false,
         logsOpen: false,
-        membersOpen: false,
         searchOpen: false,
         search: '',
-        lightbox: null,
-        pendingShares: 0
+        lightbox: null
     },
-    now: Date.now(),
     roomLoading: false
 })
 
@@ -82,7 +79,6 @@ function upsertPeer(info) {
         item = reactive({
             id: info.id,
             name: info.name || '对端',
-            isHost: false,
             connected: Boolean(info.connected),
             state: info.state || 'new',
             stream: info.stream || new MediaStream(),
@@ -202,10 +198,6 @@ function handleSignalingEvent(message) {
             toast.warn(t('房间已关闭'), message.msg || t('通道已结束'))
             resetRoom()
             break
-        case 'KICKED':
-            toast.error(t('已被移出房间'), message.msg || t('房主结束了你的会话'))
-            resetRoom()
-            break
         case 'SIGNAL_CLOSED':
             if (!signalingDetached && state.room && !peer?.ready) {
                 toast.warn(t('信令连接中断'), t('正在尝试恢复连接…'))
@@ -298,16 +290,11 @@ function attachRoom(response, options = {}) {
     state.room = {
         id: response.room_id,
         hasPassword: Boolean(response.has_password),
-        password: options.password || '',
-        oneTime: false,
-        maxUsers: 2,
-        expiresAt: 0,
-        createdAt: response.created_at || Date.now()
+        password: options.password || ''
     }
     state.self = {
         id: response.self_id,
-        name: response.self_name || state.name,
-        isHost: false
+        name: response.self_name || state.name
     }
     state.view = 'room'
     state.messages = []
@@ -316,7 +303,6 @@ function attachRoom(response, options = {}) {
     state.ui.inviteOpen = false
     state.ui.queueOpen = false
     state.ui.logsOpen = false
-    state.ui.membersOpen = false
     state.ui.searchOpen = false
     state.ui.search = ''
     state.ui.lightbox = null
@@ -350,7 +336,7 @@ function resetRoom() {
     clearSessionData()
     state.connection = 'idle'
     state.room = null
-    state.self = { id: '', name: state.name, isHost: false }
+    state.self = { id: '', name: state.name }
     state.peers.splice(0, state.peers.length)
     state.messages.splice(0, state.messages.length)
     state.transfers.splice(0, state.transfers.length)
@@ -358,7 +344,6 @@ function resetRoom() {
     state.ui.inviteOpen = false
     state.ui.queueOpen = false
     state.ui.logsOpen = false
-    state.ui.membersOpen = false
     state.ui.searchOpen = false
     state.ui.search = ''
     state.ui.lightbox = null
@@ -387,15 +372,6 @@ async function sendChannel(channel, buffer) {
         await new Promise((resolve) => setTimeout(resolve, 30))
     }
     channel.send(buffer)
-}
-
-function downloadBlob(blob, name) {
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = name
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
 async function getDirectoryFileHandle(root, path, name) {
@@ -776,7 +752,7 @@ export const actions = {
         this.loadStats()
 
         media = new MediaController({
-            mesh: {
+            transport: {
                 addTrack: (track, stream) => {
                     localMediaTracks.set(track, stream)
                     peer?.addTrack(track, stream)
@@ -793,7 +769,6 @@ export const actions = {
 
         createSignaling()
 
-        setInterval(() => { state.now = Date.now() }, 1000)
         window.addEventListener('beforeunload', (event) => {
             if (state.transfers.some((item) => ['active', 'queued'].includes(item.status))) {
                 event.preventDefault()
@@ -855,9 +830,6 @@ export const actions = {
         resetRoom()
         if (!wasDetached) toast.info(t('已离开通道'))
     },
-
-    closeRoom() { this.leaveRoom() },
-    kickPeer() { /* 1:1 has no kick */ },
 
     async sendText(text) {
         const value = String(text || '').trim()

@@ -20,7 +20,3 @@ func (r *Registry) Set(room *Room) {
 func (r *Registry) Delete(id string) {
 	delete(r.rooms, id)
 }
-
-func (r *Registry) All() map[string]*Room {
-	return r.rooms
-}

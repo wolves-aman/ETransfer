@@ -307,28 +307,6 @@ func (s *Server) sendError(client *Client, action, code, msg string) {
 	client.SendJSON(fiber.Map{"action": action, "status": false, "code": code, "msg": msg})
 }
 
-func (s *Server) SweepLoop() {
-	const emptyRoomGrace = 60 * time.Second
-	ticker := time.NewTicker(s.cfg.Sweep)
-	defer ticker.Stop()
-	for range ticker.C {
-		now := time.Now().UnixMilli()
-		s.mu.Lock()
-		for id, current := range s.registry.All() {
-			if current.IsExpired(now) {
-				s.closeRoomLocked(current, "expired")
-				s.registry.Delete(id)
-				continue
-			}
-			if current.EmptyAt > 0 && now-current.EmptyAt >= emptyRoomGrace.Milliseconds() {
-				s.closeRoomLocked(current, "abandoned")
-				s.registry.Delete(id)
-			}
-		}
-		s.mu.Unlock()
-	}
-}
-
 func (s *Server) Health(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"status":    "ok",

@@ -2,8 +2,8 @@ import { reactive } from 'vue'
 import { log } from './logger'
 
 export class MediaController {
-    constructor({ mesh }) {
-        this.mesh = mesh
+    constructor({ transport }) {
+        this.transport = transport
         this.micStream = null
         this.cameraStream = null
         this.screenStream = null
@@ -44,7 +44,7 @@ export class MediaController {
                 this.micStream = null
                 this.markActive()
             })
-            this.mesh.addTrack(track, stream)
+            this.transport.addTrack(track, stream)
         }
         this.state.micOn = true
         this.markActive()
@@ -73,7 +73,7 @@ export class MediaController {
                 this.cameraStream = null
                 this.markActive()
             })
-            this.mesh.addTrack(track, stream)
+            this.transport.addTrack(track, stream)
         }
         this.state.camOn = true
         this.markActive()
@@ -134,11 +134,11 @@ export class MediaController {
         this.markActive()
 
         // 先广播流 ID，对端在 ontrack 时据此把屏幕流从摄像头流里分离出来
-        this.mesh.broadcast({ kind: 'screen-start', streamId: stream.id })
+        this.transport.broadcast({ kind: 'screen-start', streamId: stream.id })
 
         for (const track of stream.getTracks()) {
             track.addEventListener('ended', () => this.stopShare())
-            this.mesh.addTrack(track, stream)
+            this.transport.addTrack(track, stream)
         }
         log.info('media', '屏幕共享已开始', {
             audio: stream.getAudioTracks().length > 0
@@ -154,17 +154,17 @@ export class MediaController {
         if (!this.state.sharing || !this.screenStream) return
         const payload = { kind: 'screen-start', streamId: this.screenStream.id }
         if (peerId) {
-            this.mesh.sendChat(peerId, payload)
+            this.transport.sendChat(peerId, payload)
         } else {
-            this.mesh.broadcast(payload)
+            this.transport.broadcast(payload)
         }
     }
 
     stopShare() {
         if (!this.screenStream) return
-        this.mesh.broadcast({ kind: 'screen-stop' })
+        this.transport.broadcast({ kind: 'screen-stop' })
         for (const track of this.screenStream.getTracks()) {
-            this.mesh.removeTrack(track)
+            this.transport.removeTrack(track)
             track.stop()
         }
         this.screenStream = null
@@ -179,7 +179,7 @@ export class MediaController {
         for (const stream of [this.micStream, this.cameraStream]) {
             if (!stream) continue
             for (const track of stream.getTracks()) {
-                this.mesh.removeTrack(track)
+                this.transport.removeTrack(track)
                 track.stop()
             }
         }

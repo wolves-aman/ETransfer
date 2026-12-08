@@ -14,28 +14,17 @@ type Conn interface {
 type User struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
-	IsHost   bool   `json:"is_host"`
 	JoinedAt int64  `json:"joined_at"`
 }
 
 type Room struct {
 	ID           string
-	MaxUsers     int
-	OneTime      bool
-	ExpiresAt    int64
-	CreatedAt    int64
-	EmptyAt      int64
 	PasswordHash []byte
 	Users        map[Conn]*User
-	HostID       string
 }
 
 func (r *Room) HasPassword() bool {
 	return len(r.PasswordHash) > 0
-}
-
-func (r *Room) IsExpired(now int64) bool {
-	return r.ExpiresAt > 0 && now >= r.ExpiresAt
 }
 
 func (r *Room) PeerList(exceptID string) []map[string]any {
@@ -48,50 +37,27 @@ func (r *Room) PeerList(exceptID string) []map[string]any {
 	return peers
 }
 
-func (r *Room) Info() map[string]any {
-	return map[string]any{
-		"host_id":      r.HostID,
-		"has_password": r.HasPassword(),
-		"one_time":     r.OneTime,
-		"max_users":    r.MaxUsers,
-		"expires_at":   r.ExpiresAt,
-		"created_at":   r.CreatedAt,
-	}
-}
-
-// RemoveUser removes a connection and migrates host if needed.
-func (r *Room) RemoveUser(conn Conn) (*User, *User, int) {
+// RemoveUser removes a connection from the room and returns the removed user
+// together with the number of remaining members.
+func (r *Room) RemoveUser(conn Conn) (*User, int) {
 	user := r.Users[conn]
 	if user == nil {
-		return nil, nil, len(r.Users)
+		return nil, len(r.Users)
 	}
 	delete(r.Users, conn)
-	var newHost *User
-	if user.IsHost && len(r.Users) > 0 {
-		for _, member := range r.Users {
-			if newHost == nil || member.JoinedAt < newHost.JoinedAt {
-				newHost = member
-			}
-		}
-		if newHost != nil {
-			newHost.IsHost = true
-			r.HostID = newHost.ID
-		}
-	}
-	return user, newHost, len(r.Users)
+	return user, len(r.Users)
 }
 
 func PublicUser(user *User) map[string]any {
 	return map[string]any{
-		"id": user.ID, "name": user.Name, "is_host": user.IsHost, "joined_at": user.JoinedAt,
+		"id": user.ID, "name": user.Name, "joined_at": user.JoinedAt,
 	}
 }
 
-func NewUser(name string, host bool) *User {
+func NewUser(name string) *User {
 	return &User{
 		ID:       protocol.RandomHex(4),
 		Name:     name,
-		IsHost:   host,
 		JoinedAt: time.Now().UnixMilli(),
 	}
 }

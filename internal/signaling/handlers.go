@@ -1,8 +1,6 @@
 package signaling
 
 import (
-	"time"
-
 	"github.com/gofiber/fiber/v3"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
@@ -32,11 +30,9 @@ func (s *Server) createRoom(client *Client, session *Session, message map[string
 	}
 
 	hash, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	user := room.NewUser(name, false)
+	user := room.NewUser(name)
 	created := &room.Room{
 		ID:           roomID,
-		MaxUsers:     2,
-		CreatedAt:    time.Now().UnixMilli(),
 		PasswordHash: hash,
 		Users:        map[room.Conn]*room.User{client: user},
 	}
@@ -99,7 +95,7 @@ func (s *Server) joinRoom(client *Client, session *Session, message map[string]a
 		}
 		return protocol.NewError("WRONG_PASSWORD", "房间密码错误")
 	}
-	user := room.NewUser(name, false)
+	user := room.NewUser(name)
 	current.Users[client] = user
 	session.Room = current
 	session.User = user
@@ -127,7 +123,7 @@ func (s *Server) leaveLocked(client *Client, session *Session, reason string) {
 	if current == nil || session.User == nil {
 		return
 	}
-	user, _, _ := current.RemoveUser(client)
+	user, _ := current.RemoveUser(client)
 	if user == nil {
 		return
 	}
@@ -153,7 +149,7 @@ func (s *Server) detach(client *Client, session *Session) {
 		client.SendJSON(fiber.Map{"action": "SIGNALING_DETACH", "status": true})
 		return
 	}
-	user, _, remaining := current.RemoveUser(client)
+	user, remaining := current.RemoveUser(client)
 	session.Room = nil
 	session.User = nil
 	if remaining == 0 {
@@ -218,13 +214,4 @@ func (s *Server) transfer(client *Client, session *Session, message map[string]a
 	}
 	target.SendJSON(payload)
 	return nil
-}
-
-func (s *Server) broadcastLocked(current *room.Room, message fiber.Map, except room.Conn) {
-	for member := range current.Users {
-		if member == except {
-			continue
-		}
-		member.SendJSON(message)
-	}
 }

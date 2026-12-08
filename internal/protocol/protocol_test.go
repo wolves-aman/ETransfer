@@ -30,15 +30,6 @@ func TestNormalizePassword(t *testing.T) {
 	}
 }
 
-func TestNormalizeExpiry(t *testing.T) {
-	if got := NormalizeExpiry(0, 180, 1440); got != 0 {
-		t.Fatalf("expected permanent, got %d", got)
-	}
-	if got := NormalizeExpiry(9999, 180, 1440); got != 1440 {
-		t.Fatalf("expected cap, got %d", got)
-	}
-}
-
 func TestRandomCode(t *testing.T) {
 	code := RandomCode(6)
 	if len(code) != 6 {
