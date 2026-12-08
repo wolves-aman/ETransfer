@@ -231,7 +231,20 @@ const english = {
     '无法建立加密连接': 'Could not establish an encrypted connection',
     'TURN 中继': 'TURN relay',
     'P2P 直连': 'P2P direct',
-    '诊断中': 'Checking route'
+    '诊断中': 'Checking route',
+    '需要 HTTPS': 'HTTPS required',
+    '加密密钥只在安全上下文中可用，请通过 HTTPS 或 localhost 打开。': 'Encryption keys are only available in a secure context. Open the app over HTTPS or localhost.',
+    '浏览器不支持 Web Crypto': 'Web Crypto is not supported',
+    '请升级浏览器后再使用端到端加密。': 'Upgrade your browser before using end-to-end encryption.',
+    '浏览器不支持 WebRTC': 'WebRTC is not supported',
+    '当前浏览器无法建立点对点通道，请使用最新版 Chrome、Edge、Firefox 或 Safari。': 'This browser cannot establish a peer-to-peer channel. Use a current Chrome, Edge, Firefox or Safari.',
+    '浏览器不支持实时连接': 'Realtime connections are not supported',
+    '当前浏览器过于陈旧，无法连接信令服务。': 'This browser is too old to connect to the signaling service.',
+    '当前浏览器不支持选择保存位置，接收的文件会逐个下载。': 'This browser cannot choose a save location; received files will download individually.',
+    '当前浏览器不支持选择接收文件夹，请让发送方改为逐个发送文件。': 'This browser cannot receive folders. Ask the sender to send files individually.',
+    '当前浏览器不支持麦克风': 'This browser does not support a microphone',
+    '当前浏览器不支持摄像头': 'This browser does not support a camera',
+    '当前浏览器不支持屏幕共享': 'This browser does not support screen sharing'
 }
 
 function initialLocale() {

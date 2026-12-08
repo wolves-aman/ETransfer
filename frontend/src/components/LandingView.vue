@@ -62,6 +62,14 @@
                         <span class="secure"><AppIcon name="lock" /> END-TO-END</span>
                     </div>
 
+                    <div v-if="capability" class="capability-alert" role="alert">
+                        <AppIcon name="alert" />
+                        <div>
+                            <strong>{{ t(capability.title) }}</strong>
+                            <p>{{ t(capability.body) }}</p>
+                        </div>
+                    </div>
+
                     <div class="mode-switch">
                         <button type="button" :class="{ on: mode === 'create' }" @click="switchMode('create')">{{ t('创建通道') }}</button>
                         <button type="button" :class="{ on: mode === 'join' }" @click="switchMode('join')">{{ t('加入通道') }}</button>
@@ -165,7 +173,7 @@
 
                     <p v-if="error" class="error-line">{{ error }}</p>
 
-                    <button class="btn primary" type="submit" :disabled="busy">
+                    <button class="btn primary" type="submit" :disabled="busy || Boolean(blockingCode)">
                         <AppIcon v-if="busy" name="refresh" class="spin" />
                         {{ busy ? t('正在建立通道…') : (mode === 'create' ? t('创建房间') : t('加入房间')) }}
                         <AppIcon v-if="!busy" name="arrow" />
@@ -200,7 +208,10 @@ import BrandMark from './BrandMark.vue'
 import LangSwitch from './LangSwitch.vue'
 import { state, actions } from '../store'
 import { t } from '../lib/i18n'
+import { capabilityMessage, blockingCapability } from '../lib/capabilities'
 
+const blockingCode = blockingCapability()
+const capability = capabilityMessage(blockingCode)
 const mode = ref(state.initialCode ? 'join' : 'create')
 const advanced = ref(false)
 const busy = ref(false)
@@ -251,6 +262,7 @@ function randomCode() {
 }
 
 async function submit() {
+    if (blockingCode) return
     error.value = ''
     const code = form.code.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase()
 

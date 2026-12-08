@@ -99,7 +99,7 @@
                             <span class="quick-ico"><AppIcon name="folder" /></span>
                             <span><strong>{{ t('文件夹') }}</strong><small>{{ t('递归发送') }}</small></span>
                         </button>
-                        <button type="button" :disabled="!state.verification.verified" @click="toggleScreen">
+                        <button type="button" :disabled="!state.verification.verified || !capabilities.displayMedia" @click="toggleScreen">
                             <span class="quick-ico"><AppIcon name="monitor" /></span>
                             <span><strong>{{ state.media.sharing ? t('停止共享') : t('共享屏幕') }}</strong><small>{{ t('含系统音频') }}</small></span>
                         </button>
@@ -134,13 +134,13 @@
                         <button class="icon-btn tip" type="button" :data-tip="t('搜索消息')" @click="state.ui.searchOpen = !state.ui.searchOpen">
                             <AppIcon name="search" />
                         </button>
-                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified" :class="{ 'tool-active': state.media.micOn }" :data-tip="t('麦克风')" @click="actions.toggleMic()">
+                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified || !capabilities.userMedia" :class="{ 'tool-active': state.media.micOn }" :data-tip="t('麦克风')" @click="actions.toggleMic()">
                             <AppIcon :name="state.media.micOn ? 'mic' : 'mic-off'" />
                         </button>
-                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified" :class="{ 'tool-active': state.media.camOn }" :data-tip="t('摄像头')" @click="actions.toggleCam()">
+                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified || !capabilities.userMedia" :class="{ 'tool-active': state.media.camOn }" :data-tip="t('摄像头')" @click="actions.toggleCam()">
                             <AppIcon :name="state.media.camOn ? 'camera' : 'camera-off'" />
                         </button>
-                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified" :class="{ 'tool-active': state.media.sharing }" :data-tip="t('屏幕共享')" @click="toggleScreen">
+                        <button class="icon-btn tip" type="button" :disabled="!state.verification.verified || !capabilities.displayMedia" :class="{ 'tool-active': state.media.sharing }" :data-tip="t('屏幕共享')" @click="toggleScreen">
                             <AppIcon name="monitor" />
                         </button>
                         <button v-if="state.media.active" class="icon-btn tip danger" type="button" :data-tip="t('结束通话')" @click="actions.hangupMedia()">
@@ -250,6 +250,7 @@ import LangSwitch from './LangSwitch.vue'
 import { state, actions } from '../store'
 import { groupCode, initials } from '../lib/format'
 import { t } from '../lib/i18n'
+import { capabilities } from '../lib/capabilities'
 import { copyText } from '../lib/clipboard'
 import { toast, confirmDialog } from '../lib/feedback'
 import { collectFiles, filesFromInput, isImage } from '../lib/files'

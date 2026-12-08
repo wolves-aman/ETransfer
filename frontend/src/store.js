@@ -10,6 +10,7 @@ import { log } from './lib/logger'
 import { compressImage, downloadBlob } from './lib/files'
 import { groupCode } from './lib/format'
 import { assertUniquePaths, sanitizeRelativePath } from './lib/paths'
+import { capabilities, directoryPickerUnsupportedMessage, filePickerFallbackMessage } from './lib/capabilities'
 import { Sha256 } from './lib/sha256'
 import { t } from './lib/i18n'
 import { fromBase64, toBase64 } from './lib/crypto'
@@ -615,10 +616,20 @@ async function receiveFileOffer(payload) {
         return
     }
     if (!files.length) return
+    const isFolder = files.some((file) => file.path && file.path !== file.name)
+    if (isFolder && !capabilities.directoryPicker) {
+        toast.error(t('无法接收文件夹'), t(directoryPickerUnsupportedMessage()))
+        await peer.sendChat({ kind: 'file-reject', batchId: payload.batchId })
+        return
+    }
     const names = files.slice(0, 4).map((file) => file.name).join('、')
+    let message = files.length > 1 ? `${names} 等 ${files.length} 个文件` : names
+    if (!isFolder && !capabilities.filePicker) {
+        message += `\n\n${t(filePickerFallbackMessage())}`
+    }
     const ok = await confirmDialog({
         title: t('接收文件'),
-        message: files.length > 1 ? `${names} 等 ${files.length} 个文件` : names,
+        message,
         confirmText: t('接收'),
         cancelText: t('拒绝')
     })
@@ -627,7 +638,6 @@ async function receiveFileOffer(payload) {
         return
     }
 
-    const isFolder = files.some((file) => file.path && file.path !== file.name)
     let directory = null
     const entries = []
     try {
@@ -1124,16 +1134,28 @@ export const actions = {
 
     async toggleMic() {
         if (!peer?.verified) return
+        if (!capabilities.userMedia) {
+            toast.warn(t('麦克风不可用'), t('当前浏览器不支持麦克风'))
+            return
+        }
         try { await media?.toggleMic() } catch (error) { toast.error(t('麦克风不可用'), error.message) }
     },
 
     async toggleCam() {
         if (!peer?.verified) return
+        if (!capabilities.userMedia) {
+            toast.warn(t('摄像头不可用'), t('当前浏览器不支持摄像头'))
+            return
+        }
         try { await media?.toggleCam() } catch (error) { toast.error(t('摄像头不可用'), error.message) }
     },
 
     async shareScreen() {
         if (!peer?.verified) return
+        if (!capabilities.displayMedia) {
+            toast.warn(t('屏幕共享失败'), t('当前浏览器不支持屏幕共享'))
+            return
+        }
         try {
             await media?.shareScreen()
             if (!peer?.ready) toast.warn(t('暂无接收者'), t('对端尚未建立加密连接'))
