@@ -200,7 +200,10 @@ assets_*.go              内嵌 / 开发模式静态资源
 go test ./...
 go build -trimpath -ldflags="-s -w" -o etransfer .
 cd frontend && npm run lint && npm run build
+cd .. && node scripts/e2e-smoke.mjs
 ```
+
+E2E 需要本机 Chrome/Chromium；可用 `CHROME_PATH` 指定。脚本会自行启动 9097 端口的测试服务，覆盖安全码、加密聊天、文件 SHA-256 校验。
 
 ## Vercel Services（实验）
 
