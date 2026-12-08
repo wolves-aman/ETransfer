@@ -62,6 +62,9 @@
                         <span class="meta-chip" :class="{ warn: !state.verification.verified }">
                             <AppIcon name="shield" /> {{ state.verification.verified ? t('安全码已验证') : t('未验证') }}
                         </span>
+                        <span v-if="state.verification.verified" class="meta-chip">
+                            <AppIcon name="wifi" /> {{ state.diagnostics.relay === null ? t('诊断中') : state.diagnostics.relay ? t('TURN 中继') : t('P2P 直连') }}
+                        </span>
                     </div>
                 </div>
 

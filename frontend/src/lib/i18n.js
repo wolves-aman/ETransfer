@@ -216,13 +216,22 @@ const english = {
     '校验中': 'Verifying',
     '文件校验通过': 'File integrity verified',
     '文件校验失败': 'File integrity check failed',
+    '文件校验超时': 'File integrity check timed out',
+    '接收方未响应': 'The receiver did not respond',
+    '文件接收请求已超时': 'The file receive request timed out',
     '目标目录存在同名文件': 'Files already exist in the target folder',
     '继续会覆盖 {n} 个已有文件。是否覆盖？': 'Continuing will overwrite {n} existing file(s). Overwrite?',
     '覆盖': 'Overwrite',
     '取消接收': 'Cancel receiving',
     '文件路径不合法': 'Invalid file path',
     '无法发送文件': 'Could not send files',
-    '无法发送文件校验值': 'Could not send the file checksum'
+    '无法发送文件校验值': 'Could not send the file checksum',
+    '连接超时，请检查网络或配置 TURN 中继': 'Connection timed out. Check your network or configure a TURN relay.',
+    '无法建立 P2P 连接，请检查网络或配置 TURN 中继': 'Could not establish a P2P connection. Check your network or configure a TURN relay.',
+    '无法建立加密连接': 'Could not establish an encrypted connection',
+    'TURN 中继': 'TURN relay',
+    'P2P 直连': 'P2P direct',
+    '诊断中': 'Checking route'
 }
 
 function initialLocale() {

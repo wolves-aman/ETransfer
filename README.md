@@ -111,6 +111,10 @@ http://localhost:9090/?transport=sse
 | `TRUSTED_PROXIES` | 空 | 可信反向代理 CIDR，逗号分隔；只有来自这些地址的 `X-Forwarded-For` 才会被信任 |
 | `MAX_ROOM_ID_LENGTH` | `12` | 房间号最大长度 |
 | `MAX_PAYLOAD` | `65536` | 单条消息最大字节数 |
+| `STUN_URLS` | Google STUN | STUN 列表，逗号分隔 |
+| `TURN_URLS` | 空 | TURN 列表，逗号分隔；配置后 `/api/ice` 下发短期凭证 |
+| `TURN_SECRET` | 空 | coturn `static-auth-secret`，用于 HMAC 短期凭证；为空则不下发 TURN |
+| `TURN_TTL` | `600` | TURN 短期凭证有效期，60–3600 秒 |
 | `STATS_FILE` | `data/stats.json` | 房间创建计数持久化文件；留空只保存在内存 |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` / `fatal` |
 

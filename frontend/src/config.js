@@ -32,6 +32,30 @@ export const runtime = {
     highWaterMark: 1024 * 1024
 }
 
+let icePromise = null
+
+export function loadIceServers() {
+    if (window.WEBRTC_CONFIG?.iceServers) return Promise.resolve(runtime.iceServers)
+    if (icePromise) return icePromise
+    icePromise = (async () => {
+        try {
+            const response = await fetch(apiUrl('/api/ice'), {
+                cache: 'no-store',
+                signal: AbortSignal.timeout(3000)
+            })
+            if (!response.ok) return runtime.iceServers
+            const data = await response.json()
+            if (Array.isArray(data.iceServers) && data.iceServers.length) {
+                runtime.iceServers = data.iceServers
+            }
+        } catch {
+            // STUN fallback remains available when the API is unreachable.
+        }
+        return runtime.iceServers
+    })()
+    return icePromise
+}
+
 export function apiUrl(path) {
     return `${apiBase}${path}`
 }

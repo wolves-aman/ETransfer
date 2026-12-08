@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import { nanoid } from 'nanoid'
-import { runtime, apiUrl } from './config'
+import { runtime, apiUrl, loadIceServers } from './config'
 import { SignalingClient } from './lib/signaling'
 import { SseSignalingClient } from './lib/signaling-sse'
 import { SecurePeer } from './lib/secure-peer'
@@ -39,6 +39,13 @@ export const state = reactive({
         code: '',
         confirmed: false,
         verified: false
+    },
+    diagnostics: {
+        iceState: 'new',
+        connectionState: 'new',
+        localCandidate: '',
+        remoteCandidate: '',
+        relay: null
     },
     media: {
         active: false,
@@ -266,7 +273,18 @@ function createPeer(info, initiator) {
             toast.warn(t('连接已断开'), t('会话已结束'))
             resetRoom()
         },
-        onError: (error) => log.warn('rtc', 'WebRTC 错误', { error: error.message })
+        onDiagnostics: (diagnostics) => {
+            state.diagnostics = { ...diagnostics }
+        },
+        onError: (error) => {
+            log.warn('rtc', 'WebRTC 错误', { code: error.code, error: error.message })
+            if (!error.fatal) return
+            const message = error.code === 'HANDSHAKE_TIMEOUT'
+                ? t('连接超时，请检查网络或配置 TURN 中继')
+                : t('无法建立 P2P 连接，请检查网络或配置 TURN 中继')
+            toast.error(t('无法建立加密连接'), message)
+            resetRoom()
+        }
     })
     peer.connectTo(info)
     for (const [track, stream] of localMediaTracks) peer.addTrack(track, stream)
@@ -300,6 +318,7 @@ function createSignaling() {
 }
 
 async function ensureConnection() {
+    await loadIceServers()
     if (signaling?.isOpen()) return
     await createSignaling().connect()
 }
@@ -319,6 +338,7 @@ function attachRoom(response, options = {}) {
     state.peers.splice(0, state.peers.length)
     state.transfers.splice(0, state.transfers.length)
     state.verification = { open: false, code: '', confirmed: false, verified: false }
+    state.diagnostics = { iceState: 'new', connectionState: 'new', localCandidate: '', remoteCandidate: '', relay: null }
     state.ui.inviteOpen = false
     state.ui.queueOpen = false
     state.ui.logsOpen = false
@@ -360,6 +380,7 @@ function resetRoom() {
     state.messages.splice(0, state.messages.length)
     state.transfers.splice(0, state.transfers.length)
     state.verification = { open: false, code: '', confirmed: false, verified: false }
+    state.diagnostics = { iceState: 'new', connectionState: 'new', localCandidate: '', remoteCandidate: '', relay: null }
     state.view = 'landing'
     state.ui.inviteOpen = false
     state.ui.queueOpen = false
@@ -458,8 +479,10 @@ async function sendFileBatch(wrappers) {
         return
     }
     const items = files.map((entry) => transferItem(entry))
+    let offerTimedOut = false
     const accepted = await new Promise((resolve) => {
         const timer = setTimeout(() => {
+            offerTimedOut = true
             pendingOffer = null
             resolve(false)
         }, 60_000)
@@ -481,7 +504,11 @@ async function sendFileBatch(wrappers) {
     })
     if (!accepted) {
         for (const item of items) item.status = 'canceled'
-        toast.warn(t('已拒绝接收'), t('发送方已停止'))
+        if (offerTimedOut) {
+            toast.warn(t('接收方未响应'), t('文件接收请求已超时'))
+        } else {
+            toast.warn(t('已拒绝接收'), t('发送方已停止'))
+        }
         return
     }
     outgoingBatch = { batchId, items, canceled: false }
@@ -690,6 +717,10 @@ async function receiveFileOffer(payload) {
 async function failIncomingBatch(reason) {
     if (!incomingBatch) return
     for (const entry of incomingBatch.entries) {
+        if (entry.digestTimer) {
+            clearTimeout(entry.digestTimer)
+            entry.digestTimer = null
+        }
         if (entry.message?.file?.complete || entry.finalized) continue
         if (entry.writer) {
             await entry.writer.abort?.().catch(() => {})
@@ -766,6 +797,11 @@ async function handleFileData(buffer) {
                 entry.message.file.received = entry.meta.size
             }
             finalizeFileEntry(entry)
+            if (!entry.finalized) {
+                entry.digestTimer = setTimeout(() => {
+                    if (!entry.finalized) failIncomingBatch(t('文件校验超时'))
+                }, 30_000)
+            }
         }
     } catch (error) {
         if (entry.message?.file) {
@@ -843,6 +879,10 @@ async function handleChat(payload) {
         case 'file-digest': {
             const entry = incomingBatch?.entries.find((item) => item.meta.id === payload.fileId)
             if (!entry) break
+            if (entry.digestTimer) {
+                clearTimeout(entry.digestTimer)
+                entry.digestTimer = null
+            }
             const hash = String(payload.hash || '').toLowerCase()
             if (!/^[a-f0-9]{64}$/.test(hash)) {
                 failIncomingBatch(t('文件校验失败'))
@@ -894,6 +934,7 @@ export const actions = {
         clearLegacyStorage()
         clearSessionData()
         this.loadStats()
+        loadIceServers()
 
         media = new MediaController({
             transport: {

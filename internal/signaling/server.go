@@ -48,6 +48,9 @@ func New(cfg config.Config, logger *logging.Logger) *Server {
 		sessions: make(map[room.Conn]*Session),
 	}
 	server.roomsCreated.Store(loadRoomStats(cfg.StatsFile, logger))
+	if len(cfg.TurnURLs) > 0 && cfg.TurnSecret == "" {
+		logger.Warn("turn_disabled", zap.Int("turn_urls", len(cfg.TurnURLs)))
+	}
 	return server
 }
 

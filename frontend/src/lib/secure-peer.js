@@ -40,7 +40,8 @@ export class SecurePeer {
         onVerified,
         onVerificationFailed,
         onClosed,
-        onError
+        onError,
+        onDiagnostics
     }) {
         this.iceServers = iceServers || []
         this.initiator = initiator
@@ -57,6 +58,7 @@ export class SecurePeer {
         this.onVerificationFailed = onVerificationFailed
         this.onClosed = onClosed
         this.onError = onError
+        this.onDiagnostics = onDiagnostics
 
         this.peerId = ''
         this.peerName = ''
@@ -87,6 +89,15 @@ export class SecurePeer {
         this.remoteVerified = false
         this.keyPromise = this.prepareKey()
         this.deriving = null
+        this.handshakeTimer = null
+        this.handshakeTimeoutMs = 25_000
+        this.diagnostics = {
+            iceState: 'new',
+            connectionState: 'new',
+            localCandidate: '',
+            remoteCandidate: '',
+            relay: null
+        }
     }
 
     async prepareKey() {
@@ -124,9 +135,17 @@ export class SecurePeer {
         if (this.pc) return
         const pc = new RTCPeerConnection({ iceServers: this.iceServers })
         this.pc = pc
+        this.startHandshakeTimer()
         pc.onicecandidate = (event) => {
             if (!event.candidate) return
+            this.updateDiagnostics({ localCandidate: event.candidate.type || '' })
             this.sendSignal('candidate', { candidate: event.candidate })
+        }
+        pc.oniceconnectionstatechange = () => {
+            this.updateDiagnostics({ iceState: pc.iceConnectionState })
+            if (pc.iceConnectionState === 'failed' && !this.ready && !this.closing) {
+                this.failHandshake('ICE_FAILED')
+            }
         }
         pc.onnegotiationneeded = () => {
             this.negotiate().catch((error) => {
@@ -160,10 +179,73 @@ export class SecurePeer {
             this.emitPeer()
         }
         pc.onconnectionstatechange = () => {
+            this.updateDiagnostics({ connectionState: pc.connectionState })
             this.emitPeer()
-            if (['failed', 'closed'].includes(pc.connectionState) && !this.closing) {
+            if (pc.connectionState === 'failed') {
+                if (!this.ready && !this.closing) this.failHandshake('ICE_FAILED')
+                else if (!this.closing) this.onClosed?.(pc.connectionState)
+                return
+            }
+            if (pc.connectionState === 'closed' && !this.closing) {
                 this.onClosed?.(pc.connectionState)
             }
+            if (pc.connectionState === 'connected') this.refreshDiagnostics()
+        }
+    }
+
+    startHandshakeTimer() {
+        this.clearHandshakeTimer()
+        this.handshakeTimer = setTimeout(() => {
+            if (!this.ready && !this.closing) this.failHandshake('HANDSHAKE_TIMEOUT')
+        }, this.handshakeTimeoutMs)
+    }
+
+    clearHandshakeTimer() {
+        if (!this.handshakeTimer) return
+        clearTimeout(this.handshakeTimer)
+        this.handshakeTimer = null
+    }
+
+    failHandshake(code) {
+        if (this.closing) return
+        this.clearHandshakeTimer()
+        const error = new Error(code)
+        error.code = code
+        error.fatal = true
+        this.onError?.(error)
+        this.close()
+    }
+
+    updateDiagnostics(patch) {
+        this.diagnostics = { ...this.diagnostics, ...patch }
+        this.onDiagnostics?.(this.diagnostics)
+    }
+
+    async refreshDiagnostics() {
+        if (!this.pc) return
+        try {
+            const stats = await this.pc.getStats()
+            let pair = null
+            stats.forEach((report) => {
+                if (report.type === 'transport' && report.selectedCandidatePairId) {
+                    pair = stats.get(report.selectedCandidatePairId)
+                }
+            })
+            if (!pair) {
+                stats.forEach((report) => {
+                    if (!pair && report.type === 'candidate-pair' && report.selected) pair = report
+                })
+            }
+            if (!pair) return
+            const local = stats.get(pair.localCandidateId)
+            const remote = stats.get(pair.remoteCandidateId)
+            this.updateDiagnostics({
+                localCandidate: local?.candidateType || this.diagnostics.localCandidate,
+                remoteCandidate: remote?.candidateType || this.diagnostics.remoteCandidate,
+                relay: local?.candidateType === 'relay' || remote?.candidateType === 'relay'
+            })
+        } catch {
+            // Diagnostics must never break the session.
         }
     }
 
@@ -199,6 +281,7 @@ export class SecurePeer {
         try {
             if (data.type === 'candidate') {
                 if (!data.candidate) return
+                this.updateDiagnostics({ remoteCandidate: data.candidate.type || '' })
                 if (!this.pc.remoteDescription) {
                     this.candidates.push(data.candidate)
                 } else {
@@ -378,6 +461,7 @@ export class SecurePeer {
             return
         }
         this.ready = true
+        this.clearHandshakeTimer()
         this.emitPeer()
         this.onReady?.(this.safetyCode)
     }
@@ -500,6 +584,7 @@ export class SecurePeer {
     close() {
         if (this.closing) return
         this.closing = true
+        this.clearHandshakeTimer()
         for (const channel of [this.control, this.chat, this.file]) {
             try { channel?.close() } catch { /* ignore */ }
         }
