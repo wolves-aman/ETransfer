@@ -205,6 +205,13 @@ cd .. && node scripts/e2e-smoke.mjs
 
 E2E 需要本机 Chrome/Chromium；可用 `CHROME_PATH` 指定。脚本会自行启动 9097 端口的测试服务，覆盖安全码、加密聊天、文件 SHA-256 校验。
 
+强制 TURN relay 验证（需要可用的 coturn）：
+
+```bash
+E2E_RELAY=1 E2E_TURN_URL='turn:127.0.0.1:3478?transport=tcp' \
+TURN_SECRET='testsecret' node scripts/e2e-smoke.mjs
+```
+
 ## Vercel Services（实验）
 
 `vercel.json` 使用 Vercel Services 将 Go 服务作为单个 `app` service：
