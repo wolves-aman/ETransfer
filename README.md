@@ -19,17 +19,19 @@
 
 - 私钥只在内存中生成，`extractable = false`，不写入 IndexedDB / localStorage
 - 公钥在 DataChannel 内交换，信令服务器看不到公钥
+- 双方从 ECDH 共享密钥与握手 transcript 派生 6 位安全码；核对一致后才允许聊天、文件和媒体
 - 派生：`ECDH P-256 -> HKDF-SHA256 -> AES-256-GCM`
 - 聊天、图片、文件分块、文件元数据、DataChannel 内的 SDP/ICE 都使用会话密钥加密
 - 每条消息 / 每个文件分块使用独立随机 96-bit IV；文件分块的 AAD 包含 `batchId/fileId/index`
 - 房间结束立即丢弃会话密钥
 - 媒体本身只使用 WebRTC DTLS
+- HTTP 响应带 CSP、HSTS、COOP/CORP、Referrer-Policy、Permissions-Policy；WebSocket 校验 Origin 并按 IP 限流
 - 本地聊天 / 图片不落盘；已由用户保存到磁盘的文件按用户选择保留
 - 升级时清理旧版本的 IndexedDB / OPFS 数据
 
 ### 限制
 
-- 恶意信令服务器如果主动替换 WebRTC SDP 指纹，仍可能做中间人；本项目选择信任信令服务器
+- 安全码必须由双方通过可信渠道实际核对；如果用户直接点击“一致”，恶意信令服务器仍可完成中间人攻击
 - 音视频 / 屏幕共享没有额外应用层加密，只依赖 WebRTC DTLS
 - 当前不支持断线恢复；任意一方断开或离开后，需要重新建房、重新邀请
 - 应用层加密只保护传输，不保护已保存到磁盘的文件
@@ -103,7 +105,8 @@ http://localhost:9090/?transport=sse
 | `HOST` / `PORT` | `0.0.0.0` / `9090` | 监听地址 |
 | `STATIC_DIR` | `frontend/dist` | 前端构建目录 |
 | `SIGNAL_TRANSPORT` | `both` | `both` / `ws` / `sse` |
-| `ALLOWED_ORIGINS` | 空 | CORS 白名单，逗号分隔 |
+| `ALLOWED_ORIGINS` | 空 | 跨域白名单，逗号分隔；为空时仅允许同源与本地开发端口 |
+| `TRUSTED_PROXIES` | 空 | 可信反向代理 CIDR，逗号分隔；只有来自这些地址的 `X-Forwarded-For` 才会被信任 |
 | `MAX_ROOM_ID_LENGTH` | `12` | 房间号最大长度 |
 | `MAX_PAYLOAD` | `65536` | 单条消息最大字节数 |
 | `STATS_FILE` | `data/stats.json` | 房间创建计数持久化文件；留空只保存在内存 |

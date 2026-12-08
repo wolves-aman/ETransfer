@@ -13,6 +13,7 @@ type Config struct {
 	Transport       string
 	StaticDir       string
 	AllowedOrigins  []string
+	TrustedProxies  []string
 	MaxRoomIDLength int
 	MaxPayload      int
 	LogLevel        string
@@ -27,6 +28,7 @@ func Load() Config {
 		Transport:       strings.ToLower(env("SIGNAL_TRANSPORT", "both")),
 		StaticDir:       env("STATIC_DIR", "frontend/dist"),
 		AllowedOrigins:  splitList(os.Getenv("ALLOWED_ORIGINS")),
+		TrustedProxies:  splitList(os.Getenv("TRUSTED_PROXIES")),
 		MaxRoomIDLength: envInt("MAX_ROOM_ID_LENGTH", 12),
 		MaxPayload:      envInt("MAX_PAYLOAD", 65536),
 		LogLevel:        strings.ToLower(env("LOG_LEVEL", "info")),

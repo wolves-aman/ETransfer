@@ -67,18 +67,11 @@ export class SseSignalingClient {
         this.onStatus?.('connecting')
         log.info('signal', '连接 SSE 信令', { url: this.eventsUrl })
 
-        const params = new URLSearchParams()
-        if (this.clientId && this.token) {
-            params.set('client_id', this.clientId)
-            params.set('token', this.token)
-        }
-        const eventsUrl = params.toString()
-            ? `${this.eventsUrl}?${params.toString()}`
-            : this.eventsUrl
-
+        // Credentials must never be placed in the URL: proxies and access logs
+        // would retain them. Reconnects create a fresh SSE session instead.
         this.connectPromise = new Promise((resolve, reject) => {
             let settled = false
-            const source = new EventSource(eventsUrl)
+            const source = new EventSource(this.eventsUrl)
             this.source = source
 
             const timer = setTimeout(() => {

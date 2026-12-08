@@ -19,22 +19,25 @@ import (
 func New(cfg config.Config, server *signaling.Server, staticRoot fs.FS, logger *logging.Logger) *fiber.App {
 	app := fiber.New(fiber.Config{
 		BodyLimit:   cfg.MaxPayload,
-		TrustProxy:  true,
+		TrustProxy:  len(cfg.TrustedProxies) > 0,
 		ProxyHeader: cfg.ProxyHeader,
 		TrustProxyConfig: fiber.TrustProxyConfig{
-			Proxies: []string{"0.0.0.0/0"},
+			Proxies: cfg.TrustedProxies,
 		},
 	})
+	configureSecurity()
 
-	allowOrigins := []string{"*"}
+	allowOrigins := []string{"http://localhost:8080", "http://127.0.0.1:8080"}
 	if len(cfg.AllowedOrigins) > 0 {
 		allowOrigins = cfg.AllowedOrigins
 	}
+	app.Use(securityHeaders)
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: allowOrigins,
 		AllowHeaders: []string{"Content-Type"},
 		AllowMethods: []string{"GET", "POST", "OPTIONS"},
 	}))
+	app.Use("/api", rateLimit(apiLimiter))
 
 	app.Use(func(c fiber.Ctx) error {
 		requestID := c.Get("X-Request-ID")
@@ -67,7 +70,14 @@ func New(cfg config.Config, server *signaling.Server, staticRoot fs.FS, logger *
 	}
 
 	if cfg.Transport != "sse" {
+		app.Use("/ws", rateLimit(wsLimiter))
 		app.Use("/ws", func(c fiber.Ctx) error {
+			if !originAllowed(c, cfg.AllowedOrigins) {
+				return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+					"error": "origin not allowed",
+					"code":  "ORIGIN_FORBIDDEN",
+				})
+			}
 			if websocket.IsWebSocketUpgrade(c) {
 				return c.Next()
 			}
